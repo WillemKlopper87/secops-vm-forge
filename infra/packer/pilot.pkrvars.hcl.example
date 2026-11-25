@@ -6,7 +6,7 @@ security_group_id = "sg-0123456789abcdef0"
 ssh_allowed_cidrs = ["10.20.0.0/24"] # build runner subnet + bastions
 kms_key_id        = "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000"
 image_version     = "2026.12.1"
-bundle_pubkey     = "BASE64_ED25519_PUBLIC_KEY"
+# bundle_pubkey defaults to the current signing key in forge.pkr.hcl
 ssh_user_ca_pubkey = "ssh-ed25519 AAAA... vault-ssh-ca"
 ami_users         = []
 

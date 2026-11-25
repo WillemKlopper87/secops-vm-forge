@@ -5,7 +5,8 @@
 #
 #   FORGE_BUNDLE_SIGNING_KEY       base64 Ed25519 seed (from forge-bundle keygen), or
 #   FORGE_BUNDLE_SIGNING_KEY_FILE  a 0600 file holding it
-#   BUNDLE_PUBKEY                  public key baked into images (verified against)
+#   BUNDLE_PUBKEY                  default: forge_bundle_pubkey from infra/ansible/group_vars/all.yml
+#                                  (the key baked into images; the bundle is verified against it)
 #   BUNDLE_BUCKET                  S3 bucket to publish to; unset = build and verify only
 #   AWS_ENDPOINT_URL_S3            optional, for S3-compatible stores (MinIO, etc.)
 #   BUNDLE_COMMIT                  default: git HEAD (the tree must be clean)
@@ -44,6 +45,9 @@ if [ -z "$signing_key" ] && [ -n "${FORGE_BUNDLE_SIGNING_KEY_FILE:-}" ]; then
   signing_key="$(cat "$FORGE_BUNDLE_SIGNING_KEY_FILE")"
 fi
 [ -n "$signing_key" ] || die "set FORGE_BUNDLE_SIGNING_KEY or FORGE_BUNDLE_SIGNING_KEY_FILE"
+if [ -z "${BUNDLE_PUBKEY:-}" ]; then
+  BUNDLE_PUBKEY=$(sed -nE 's/^forge_bundle_pubkey: "([A-Za-z0-9+\/=]{44})".*/\1/p' infra/ansible/group_vars/all.yml)
+fi
 require BUNDLE_PUBKEY
 
 out="dist"

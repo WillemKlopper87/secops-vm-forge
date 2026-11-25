@@ -34,7 +34,7 @@ if [ -z "${SIEM_CA_PEM:-}" ] && [ -n "${SIEM_CA_PEM_FILE:-}" ]; then
 fi
 # Common Packer inputs; provider-specific ones are checked per build so an
 # AWS-only box need not have vSphere credentials.
-require FALCON_CID SIEM_CA_PEM PKR_VAR_bundle_pubkey PKR_VAR_ssh_user_ca_pubkey PKR_VAR_ssh_allowed_cidrs
+require FALCON_CID SIEM_CA_PEM PKR_VAR_ssh_user_ca_pubkey PKR_VAR_ssh_allowed_cidrs
 
 log "image version $IMAGE_VERSION: ${#SELECTED[@]} build(s)"
 run make build

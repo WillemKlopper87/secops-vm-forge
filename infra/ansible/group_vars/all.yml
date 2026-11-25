@@ -76,7 +76,7 @@ siem_queue_max_disk: "1g"
 # forge-agent (built by `make build`) and the Ed25519 key that verifies
 # provisioning bundles (public key, base64).
 forge_agent_binary: "{{ playbook_dir }}/../../bin/linux-amd64/forge-agent"
-forge_bundle_pubkey: "REPLACE"
+forge_bundle_pubkey: "rOHcAWt+g/Q0auKaZGonPJFpbKgy3BaeomHWsQzIgxw="  # private half kept offline; signs via make bundle
 # Vault SSH user CA public key (vault read -field=public_key ssh-client-signer/config/ca).
 forge_ssh_user_ca_pubkey: "REPLACE"
 

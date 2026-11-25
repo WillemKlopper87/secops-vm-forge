@@ -54,6 +54,7 @@ variable "ssh_allowed_cidrs" {
 variable "bundle_pubkey" {
   type        = string
   description = "Base64 Ed25519 public key that verifies provisioning bundles."
+  default     = "rOHcAWt+g/Q0auKaZGonPJFpbKgy3BaeomHWsQzIgxw="
 }
 
 variable "ssh_user_ca_pubkey" {
