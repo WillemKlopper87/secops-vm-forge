@@ -1,0 +1,64 @@
+---
+# Default-deny inbound with SSH allowed only from forge_ssh_allowed_cidrs.
+# Runs BEFORE CIS remediation so enabling the firewall never cuts off Packer.
+# Role overlays open further ports at provision time.
+
+- name: Firewall (ufw)
+  when: forge_distro_cfg.family == 'debian'
+  block:
+    - name: Install ufw
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+        lock_timeout: 600
+    - name: Allow SSH from build/bastion networks first
+      community.general.ufw:
+        rule: allow
+        proto: tcp
+        port: "22"
+        src: "{{ item }}"
+      loop: "{{ forge_ssh_allowed_cidrs }}"
+    - name: Allow loopback
+      community.general.ufw:
+        rule: allow
+        interface: lo
+        direction: in
+    - name: Default deny incoming, allow outgoing
+      community.general.ufw:
+        default: "{{ item.policy }}"
+        direction: "{{ item.direction }}"
+      loop:
+        - { direction: incoming, policy: deny }
+        - { direction: outgoing, policy: allow }
+        - { direction: routed, policy: deny }
+    - name: Enable ufw
+      community.general.ufw:
+        state: enabled
+
+- name: Firewall (firewalld)
+  when: forge_distro_cfg.family == 'rhel'
+  block:
+    - name: Install firewalld
+      ansible.builtin.dnf:
+        name: firewalld
+        state: present
+    - name: Start firewalld
+      ansible.builtin.systemd_service:
+        name: firewalld
+        state: started
+        enabled: true
+    - name: Allow SSH from build/bastion networks in the drop zone first
+      ansible.posix.firewalld:
+        zone: drop
+        rich_rule: 'rule family="ipv4" source address="{{ item }}" service name="ssh" accept'
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ forge_ssh_allowed_cidrs }}"
+    - name: Make drop the default zone
+      ansible.builtin.command: firewall-cmd --set-default-zone=drop
+      register: forge_fw_zone
+      changed_when: "'ZONE_ALREADY_SET' not in forge_fw_zone.stderr"
+    - name: Bind interfaces to the drop zone
+      ansible.builtin.command: firewall-cmd --reload
+      changed_when: false

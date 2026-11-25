@@ -1,0 +1,30 @@
+---
+# oscap exit codes: 0 = all pass, 2 = some rules failed, 1 = error.
+# Failures are judged by `forge-imagereg gate` on the runner, not here.
+- name: Run OpenSCAP with the tailored CIS profile
+  ansible.builtin.command:
+    argv:
+      - oscap
+      - xccdf
+      - eval
+      - --profile
+      - "{{ forge_oscap_profile }}"
+      - --tailoring-file
+      - "{{ forge_oscap_tailoring }}"
+      - --results-arf
+      - /var/lib/forge-build/arf.xml
+      - --report
+      - /var/lib/forge-build/report.html
+      - "{{ forge_distro_cfg.ssg_datastream }}"
+  register: forge_scan_result
+  changed_when: false
+  failed_when: forge_scan_result.rc not in [0, 2]
+
+- name: Fetch scan results
+  ansible.builtin.fetch:
+    src: "/var/lib/forge-build/{{ item }}"
+    dest: "{{ forge_build_dir }}/{{ item }}"
+    flat: true
+  loop:
+    - arf.xml
+    - report.html

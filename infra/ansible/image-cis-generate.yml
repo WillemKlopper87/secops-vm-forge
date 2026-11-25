@@ -1,0 +1,13 @@
+---
+# Step 2: generate the CIS L1 remediation playbook from the same datastream and
+# tailoring file that the scan uses, so hardening and scanning can't drift.
+# The playbook is fetched to the runner, kept as a build artifact for audit,
+# and applied in step 3 (image-cis-apply.yml).
+- name: Generate CIS remediation
+  hosts: all
+  become: true
+  tasks:
+    - name: Generate remediation
+      ansible.builtin.include_role:
+        name: forge_ssg
+        tasks_from: generate

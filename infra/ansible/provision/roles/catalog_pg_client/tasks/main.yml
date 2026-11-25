@@ -1,0 +1,33 @@
+---
+# PostgreSQL 16 client tools from the distro: Ubuntu 24.04 ships 16 in main,
+# Rocky 9 provides it as the postgresql:16 AppStream module.
+- name: Load pins
+  ansible.builtin.set_fact:
+    pg_pin: "{{ forge_catalog_pins['postgres-16-client'] }}"
+
+- name: Check requested version matches the pin
+  ansible.builtin.assert:
+    that: pg_pin.version == forge_module_version
+
+- name: Install PostgreSQL client (Debian family)
+  when: forge_family == 'debian'
+  ansible.builtin.apt:
+    name: "postgresql-client-{{ pg_pin.version.split('.')[0] }}"
+    update_cache: true
+    lock_timeout: 600
+
+- name: Install PostgreSQL client (RHEL family, AppStream module)
+  when: forge_family == 'rhel'
+  ansible.builtin.dnf:
+    name: "@postgresql:{{ pg_pin.version.split('.')[0] }}/client"
+    state: present
+
+- name: Read psql version
+  ansible.builtin.command: psql --version
+  register: pg_version
+  changed_when: false
+
+- name: Check major version
+  ansible.builtin.assert:
+    that: pg_version.stdout is search(' ' ~ pg_pin.version.split('.')[0] ~ '\.')
+    fail_msg: "Installed {{ pg_version.stdout }}, catalog pins {{ pg_pin.version }}"

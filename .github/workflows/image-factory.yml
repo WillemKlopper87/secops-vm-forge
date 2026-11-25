@@ -1,0 +1,243 @@
+# Golden image factory: monthly, or on demand for critical CVEs.
+# Cloud builds run on a self-hosted runner in the build VPC/VNet; vSphere
+# builds on a runner in the datacenter. Cloud access is OIDC federation only.
+#
+# Repository configuration:
+#   vars:    AWS_REGION, PACKER_ROLE_ARN, PACKER_SUBNET_ID, PACKER_SG_ID, PACKER_SSH_CIDRS (JSON list),
+#            PACKER_KMS_KEY_ID, BUNDLE_PUBKEY, SSH_USER_CA_PUBKEY,
+#            AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_BUILD_RG, AZURE_VNET_RG,
+#            AZURE_VNET, AZURE_SUBNET, AZURE_GALLERY_RG, AZURE_GALLERY,
+#            VSPHERE_DATACENTER, VSPHERE_CLUSTER, VSPHERE_DATASTORE, VSPHERE_BUILD_NETWORK, VSPHERE_TEMPLATE_FOLDER
+#   secrets: FALCON_CID, FALCON_PROVISIONING_TOKEN (optional), SIEM_CA_PEM,
+#            VSPHERE_SERVER, VSPHERE_USER, VSPHERE_PASSWORD, FORGE_DATABASE_URL (registry)
+name: image-factory
+
+on:
+  schedule:
+    - cron: "0 2 3 * *" # 02:00 UTC on the 3rd of each month
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Build only these (provider or source name; empty = all)
+        type: choice
+        options: ["", aws, azure, vsphere, aws-ubuntu-24.04, aws-rocky-9, azure-ubuntu-24.04, azure-rocky-9, vsphere-ubuntu-24.04, vsphere-rocky-9]
+        default: ""
+      reason:
+        description: Why (e.g. CVE-2026-1234)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-factory
+  cancel-in-progress: false
+
+env:
+  PACKER_VERSION: "1.11.2"
+  # source -> distro, catalog target, packer builder, runner
+  BUILDS: >-
+    [
+      {"source":"aws-ubuntu-24.04","distro":"ubuntu-24.04","target":"aws-eu-west-1","builder":"amazon-ebs","provider":"aws","runner":"forge-image-builder"},
+      {"source":"aws-rocky-9","distro":"rocky-9","target":"aws-eu-west-1","builder":"amazon-ebs","provider":"aws","runner":"forge-image-builder"},
+      {"source":"azure-ubuntu-24.04","distro":"ubuntu-24.04","target":"azure-za-north","builder":"azure-arm","provider":"azure","runner":"forge-image-builder"},
+      {"source":"azure-rocky-9","distro":"rocky-9","target":"azure-za-north","builder":"azure-arm","provider":"azure","runner":"forge-image-builder"},
+      {"source":"vsphere-ubuntu-24.04","distro":"ubuntu-24.04","target":"onprem-vsphere","builder":"vsphere-clone","provider":"vsphere","runner":"forge-image-builder-dc1"},
+      {"source":"vsphere-rocky-9","distro":"rocky-9","target":"onprem-vsphere","builder":"vsphere-clone","provider":"vsphere","runner":"forge-image-builder-dc1"}
+    ]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Go tests (includes infra consistency checks)
+        run: go test ./...
+      - name: Tailoring files are up to date
+        run: |
+          go run ./cmd/forge-imagereg tailor -catalog catalog/catalog.yaml -out infra/oscap
+          git diff --exit-code infra/oscap
+      - name: Lint Ansible and YAML
+        run: |
+          pipx install --include-deps ansible-lint
+          pipx install yamllint
+          ansible-galaxy collection install -r infra/ansible/requirements.yml
+          yamllint -c .yamllint infra/ansible .github
+          cd infra/ansible && ansible-lint
+      - uses: hashicorp/setup-packer@v3
+        with:
+          version: ${{ env.PACKER_VERSION }}
+      - name: Packer validate
+        run: |
+          packer init infra/packer
+          packer fmt -check infra/packer
+          packer validate -syntax-only infra/packer
+      - id: v
+        name: Image version
+        run: echo "version=$(date -u +%Y.%m).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - id: m
+        name: Build matrix
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          echo "matrix=$(jq -c --arg only "$ONLY" \
+            '[.[] | select($only == "" or .provider == $only or .source == $only)]' <<< "$BUILDS")" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: checks
+    runs-on: [self-hosted, "${{ matrix.runner }}"]
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.checks.outputs.matrix) }}
+    env:
+      FALCON_CID: ${{ secrets.FALCON_CID }}
+      FALCON_PROVISIONING_TOKEN: ${{ secrets.FALCON_PROVISIONING_TOKEN }}
+      SIEM_CA_PEM: ${{ secrets.SIEM_CA_PEM }}
+      PKR_VAR_image_version: ${{ needs.checks.outputs.version }}
+      PKR_VAR_ssh_allowed_cidrs: ${{ vars.PACKER_SSH_CIDRS }}
+      PKR_VAR_bundle_pubkey: ${{ vars.BUNDLE_PUBKEY }}
+      PKR_VAR_ssh_user_ca_pubkey: ${{ vars.SSH_USER_CA_PUBKEY }}
+      # AWS
+      PKR_VAR_region: ${{ vars.AWS_REGION }}
+      PKR_VAR_subnet_id: ${{ vars.PACKER_SUBNET_ID }}
+      PKR_VAR_security_group_id: ${{ vars.PACKER_SG_ID }}
+      PKR_VAR_kms_key_id: ${{ vars.PACKER_KMS_KEY_ID }}
+      # Azure
+      PKR_VAR_azure_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      PKR_VAR_azure_build_resource_group: ${{ vars.AZURE_BUILD_RG }}
+      PKR_VAR_azure_vnet_resource_group: ${{ vars.AZURE_VNET_RG }}
+      PKR_VAR_azure_vnet_name: ${{ vars.AZURE_VNET }}
+      PKR_VAR_azure_subnet_name: ${{ vars.AZURE_SUBNET }}
+      PKR_VAR_azure_gallery_resource_group: ${{ vars.AZURE_GALLERY_RG }}
+      PKR_VAR_azure_gallery_name: ${{ vars.AZURE_GALLERY }}
+      # vSphere
+      VSPHERE_SERVER: ${{ secrets.VSPHERE_SERVER }}
+      VSPHERE_USER: ${{ secrets.VSPHERE_USER }}
+      VSPHERE_PASSWORD: ${{ secrets.VSPHERE_PASSWORD }}
+      PKR_VAR_vsphere_datacenter: ${{ vars.VSPHERE_DATACENTER }}
+      PKR_VAR_vsphere_cluster: ${{ vars.VSPHERE_CLUSTER }}
+      PKR_VAR_vsphere_datastore: ${{ vars.VSPHERE_DATASTORE }}
+      PKR_VAR_vsphere_build_network: ${{ vars.VSPHERE_BUILD_NETWORK }}
+      PKR_VAR_vsphere_template_folder: ${{ vars.VSPHERE_TEMPLATE_FOLDER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build forge-agent (linux) and forge-imagereg
+        run: make build
+      - uses: hashicorp/setup-packer@v3
+        with:
+          version: ${{ env.PACKER_VERSION }}
+      - name: Install Ansible
+        run: |
+          pipx install ansible-core==2.17.*
+          ansible-galaxy collection install -r infra/ansible/requirements.yml
+      - if: matrix.provider == 'aws'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKER_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - if: matrix.provider == 'azure'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - if: matrix.provider == 'vsphere'
+        name: One-time build SSH key (injected through guestinfo, removed at seal)
+        run: |
+          key="$RUNNER_TEMP/packer-build-key"
+          ssh-keygen -q -t ed25519 -N "" -C "forge-build-${{ github.run_id }}" -f "$key"
+          echo "PKR_VAR_vsphere_build_ssh_key_file=$key" >> "$GITHUB_ENV"
+          echo "PKR_VAR_vsphere_build_ssh_pubkey=$(cat "$key.pub")" >> "$GITHUB_ENV"
+      - name: Packer build
+        run: |
+          packer init infra/packer
+          packer build -color=false -only="forge-golden.${{ matrix.builder }}.${{ matrix.source }}" infra/packer
+      - name: Upload build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.source }}-${{ needs.checks.outputs.version }}
+          retention-days: 400
+          path: |
+            build/${{ matrix.source }}/arf.xml
+            build/${{ matrix.source }}/report.html
+            build/${{ matrix.source }}/gate.json
+            build/${{ matrix.source }}/cis-remediation.yml
+            build/packer-manifest.json
+
+  register:
+    needs: [checks, build]
+    if: always() && needs.checks.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      FORGE_DATABASE_URL: ${{ secrets.FORGE_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          path: evidence
+      # upload-artifact strips the common "build/" prefix: each artifact holds
+      # <source>/arf.xml and packer-manifest.json at its root.
+      - name: Register images that passed the gate
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          REGION: ${{ vars.AWS_REGION }}
+          AZ_SUB: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZ_RG: ${{ vars.AZURE_GALLERY_RG }}
+          AZ_GALLERY: ${{ vars.AZURE_GALLERY }}
+          VS_FOLDER: ${{ vars.VSPHERE_TEMPLATE_FOLDER }}
+        run: |
+          set -euo pipefail
+          jq -c '.[]' <<< "$BUILDS" | while read -r b; do
+            src=$(jq -r .source <<< "$b"); distro=$(jq -r .distro <<< "$b")
+            target=$(jq -r .target <<< "$b"); provider=$(jq -r .provider <<< "$b")
+            dir="evidence/image-$src-$VERSION"
+            [ -f "$dir/$src/arf.xml" ] && [ -f "$dir/packer-manifest.json" ] || continue
+            case "$provider" in
+              azure)   gallery="/subscriptions/$AZ_SUB/resourceGroups/$AZ_RG/providers/Microsoft.Compute/galleries/$AZ_GALLERY"
+                       ref="$gallery/images/$distro-cis-l1/versions/$VERSION" ;;
+              vsphere) ref="$VS_FOLDER/forge-$distro-cis-l1-$VERSION" ;;
+              *)       ref="" ;;
+            esac
+            go run ./cmd/forge-imagereg register \
+              -catalog catalog/catalog.yaml -images catalog/images.yaml \
+              -distro "$distro" -target "$target" -region "$REGION" -build "$src" -ref "$ref" \
+              -manifest "$dir/packer-manifest.json" -arf "$dir/$src/arf.xml" \
+              -version "$VERSION" || echo "::warning::$src not registered"
+          done
+      - name: Open registry pull request (YAML registry only)
+        if: env.FORGE_DATABASE_URL == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.checks.outputs.version }}
+          REASON: ${{ inputs.reason || 'scheduled' }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          git diff --quiet catalog/images.yaml && { echo "nothing registered"; exit 0; }
+          branch="images/$VERSION"
+          git switch -c "$branch"
+          git -c user.name="forge-image-factory" -c user.email="forge-image-factory@users.noreply.github.com" \
+            commit -am "images: register $VERSION"
+          git push origin "$branch"
+          gh pr create --title "Register golden images $VERSION" \
+            --body "Automated by image-factory run $RUN_ID. Reason: $REASON. Evidence (ARF, report, remediation playbook) is attached to the run."

@@ -1,0 +1,88 @@
+---
+# Developer: exactly the standing exceptions in catalog.yaml (EXC-DEV-001..003),
+# each verified by reading the effective state afterwards.
+
+# EXC-DEV-001: IPv4 forwarding for Docker/Podman networking.
+- name: EXC-DEV-001 enable IPv4 forwarding
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-forge-developer.conf
+    content: |
+      # Forge EXC-DEV-001 (developer_overlay v1): container networking.
+      net.ipv4.ip_forward = 1
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Developer overlay load sysctl
+
+# EXC-DEV-002: SSH TCP forwarding for Remote-SSH IDEs. sshd uses the first
+# value it reads and includes sshd_config.d/*.conf in lexical order at the top
+# of sshd_config, so this file must sort before ComplianceAsCode's
+# 00-complianceascode-hardening.conf.
+- name: EXC-DEV-002 allow SSH TCP forwarding
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-00-forge-developer.conf
+    content: |
+      # Forge EXC-DEV-002 (developer_overlay v1): VS Code Remote-SSH and port forwarding.
+      AllowTcpForwarding yes
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Developer overlay reload sshd
+
+- name: Check sshd configuration
+  ansible.builtin.command: sshd -t
+  changed_when: false
+
+# EXC-DEV-003: /tmp exec for build toolchains, with every exec from /tmp audited.
+- name: EXC-DEV-003 drop noexec from /tmp in fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(tmpfs\s+/tmp\s+tmpfs\s+\S*?),?noexec(,?\S*)'
+    replace: '\1\2'
+  notify: Developer overlay remount tmp
+
+- name: Audit executions from /tmp
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/60-forge-tmp-exec.rules
+    content: |
+      ## Forge EXC-DEV-003: /tmp is exec on developer hosts; record every execution from it.
+      -a always,exit -F dir=/tmp -F perm=x -F auid>=1000 -F auid!=unset -k forge_tmp_exec
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Developer overlay load audit rules
+
+- name: Apply pending changes before verifying
+  ansible.builtin.meta: flush_handlers
+
+# Verify the effective state of all three exceptions.
+- name: Read effective state
+  ansible.builtin.shell: |
+    set -o pipefail
+    echo "fwd=$(sysctl -n net.ipv4.ip_forward)"
+    echo "ssh=$(sshd -T | awk '$1 == "allowtcpforwarding" {print $2}')"
+    echo "tmp=$(findmnt -no OPTIONS /tmp)"
+    echo "audit=$(auditctl -l | grep -c forge_tmp_exec)"
+  args:
+    executable: /bin/bash
+  register: dev_state
+  changed_when: false
+
+- name: Assert exceptions are in effect (and nothing more)
+  ansible.builtin.assert:
+    that:
+      - "'fwd=1' in dev_state.stdout_lines"
+      - "'ssh=yes' in dev_state.stdout_lines"
+      - dev_state.stdout is not search('tmp=.*noexec')
+      - dev_state.stdout is search('tmp=.*nosuid')
+      - dev_state.stdout is search('tmp=.*nodev')
+      - dev_state.stdout is not search('audit=0')
+    fail_msg: "Developer exceptions not in effect: {{ dev_state.stdout_lines }}"
+
+- name: Record overlay
+  ansible.builtin.copy:
+    dest: /etc/forge/overlay
+    content: "developer_overlay v1 (EXC-DEV-001, EXC-DEV-002, EXC-DEV-003)\n"
+    owner: root
+    group: root
+    mode: "0644"

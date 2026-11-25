@@ -1,0 +1,40 @@
+# Image registry seed. In production forge-imagereg writes these rows (Postgres)
+# from the Packer CI pipeline after the OpenSCAP gate passes.
+images:
+  - distro: ubuntu-24.04
+    target: aws-eu-west-1
+    ref: ami-0123456789abcdef0
+    version: "2026.11.1"
+    builtAt: 2026-11-03T02:00:00Z
+    oscapScore: 99.2
+  - distro: rocky-9
+    target: aws-eu-west-1
+    ref: ami-0fedcba9876543210
+    version: "2026.11.1"
+    builtAt: 2026-11-03T02:40:00Z
+    oscapScore: 98.9
+  # Placeholders for the Phase 4 targets until the image factory registers real builds.
+  - distro: ubuntu-24.04
+    target: azure-za-north
+    ref: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/forge-images/providers/Microsoft.Compute/galleries/forge/images/ubuntu-24.04-cis-l1/versions/2026.11.1
+    version: "2026.11.1"
+    builtAt: 2026-11-03T03:00:00Z
+    oscapScore: 99.1
+  - distro: rocky-9
+    target: azure-za-north
+    ref: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/forge-images/providers/Microsoft.Compute/galleries/forge/images/rocky-9-cis-l1/versions/2026.11.1
+    version: "2026.11.1"
+    builtAt: 2026-11-03T03:30:00Z
+    oscapScore: 98.8
+  - distro: ubuntu-24.04
+    target: onprem-vsphere
+    ref: forge-templates/forge-ubuntu-24.04-cis-l1-2026.11.1
+    version: "2026.11.1"
+    builtAt: 2026-11-03T04:00:00Z
+    oscapScore: 99.0
+  - distro: rocky-9
+    target: onprem-vsphere
+    ref: forge-templates/forge-rocky-9-cis-l1-2026.11.1
+    version: "2026.11.1"
+    builtAt: 2026-11-03T04:30:00Z
+    oscapScore: 98.7

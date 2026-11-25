@@ -1,0 +1,217 @@
+// Package catalog holds the approved distros, targets, roles, compute profiles
+// and software modules a request may reference.
+package catalog
+
+import (
+	"fmt"
+	"os"
+	"slices"
+
+	"sigs.k8s.io/yaml"
+)
+
+type Catalog struct {
+	Version         string           `json:"version"`
+	LeaseDays       []int            `json:"leaseDays"`
+	Distros         []Distro         `json:"distros"`
+	Targets         []Target         `json:"targets"`
+	ComputeProfiles []ComputeProfile `json:"computeProfiles"`
+	Roles           []Role           `json:"roles"`
+	Modules         []Module         `json:"modules"`
+	// ImageExceptions are CIS rules deselected in the golden image for every
+	// role (e.g. bootloader password on headless cloud VMs). They are
+	// removed from the tailored profile used for remediation and scanning.
+	ImageExceptions []ImageException `json:"imageExceptions"`
+}
+
+type ImageException struct {
+	ID            string   `json:"id"`
+	Description   string   `json:"description"`
+	Justification string   `json:"justification"`
+	RuleIDs       []string `json:"ruleIds"`
+	Distros       []string `json:"distros,omitempty"` // empty = all distros
+	ApprovedBy    string   `json:"approvedBy"`
+	ReviewBy      string   `json:"reviewBy"` // YYYY-MM-DD; register entries expire
+}
+
+type Distro struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Family        string            `json:"family"`        // debian | rhel
+	MAC           string            `json:"mac"`           // apparmor | selinux
+	SSGDatastream string            `json:"ssgDatastream"` // path on the host
+	OSCAPProfiles map[string]string `json:"oscapProfiles"` // upstream SSG profile IDs, keyed by Role.OSCAPBase
+	// MinEvaluatedRules guards against content/CPE mismatch: if the datastream
+	// does not recognise the OS, most rules come back "notapplicable" and a
+	// scan would trivially "pass". Fewer evaluated rules than this fails the gate.
+	MinEvaluatedRules int `json:"minEvaluatedRules"`
+}
+
+// TailoredProfileID is the profile ID Forge uses for remediation and scans.
+func TailoredProfileID(oscapBase string) string {
+	return "xccdf_forge_profile_" + oscapBase
+}
+
+// TailoringPath is where the image bakes the tailoring file for distro+base.
+func TailoringPath(distroID, oscapBase string) string {
+	return "/usr/share/forge/oscap/" + TailoringFile(distroID, oscapBase)
+}
+
+func TailoringFile(distroID, oscapBase string) string {
+	return distroID + "-" + oscapBase + ".xml"
+}
+
+// ImageExceptionRules returns the rule IDs deselected in images of distroID.
+func (c *Catalog) ImageExceptionRules(distroID string) []string {
+	var out []string
+	for _, e := range c.ImageExceptions {
+		if len(e.Distros) == 0 || slices.Contains(e.Distros, distroID) {
+			out = append(out, e.RuleIDs...)
+		}
+	}
+	return out
+}
+
+// OSCAPBases returns the distinct OSCAPBase values used by roles.
+func (c *Catalog) OSCAPBases() []string {
+	var out []string
+	for _, r := range c.Roles {
+		if !slices.Contains(out, r.OSCAPBase) {
+			out = append(out, r.OSCAPBase)
+		}
+	}
+	return out
+}
+
+type Target struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Provider   string `json:"provider"` // aws | azure | vsphere
+	TofuModule string `json:"tofuModule"`
+}
+
+type ComputeProfile struct {
+	ID       string            `json:"id"`
+	VCPU     int               `json:"vcpu"`
+	MemoryGB int               `json:"memoryGB"`
+	Sizes    map[string]string `json:"sizes"` // keyed by Target.Provider
+}
+
+type Role struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	HostnamePrefix string `json:"hostnamePrefix"`
+	Overlay        string `json:"overlay"`
+	OverlayVersion string `json:"overlayVersion"`
+	OSCAPBase      string `json:"oscapBase"` // server | workstation
+	// Disabled roles stay in the catalog (tailoring, docs) but can't be requested.
+	Disabled           string      `json:"disabled,omitempty"` // reason, e.g. "available in Phase 4"
+	StandingExceptions []Exception `json:"standingExceptions"`
+}
+
+// Exception is an entry in the Exceptions Register. RuleIDs are the OpenSCAP
+// rules allowed to fail on hosts of this role because of the exception.
+type Exception struct {
+	ID          string   `json:"id"`
+	Description string   `json:"description"`
+	RuleIDs     []string `json:"ruleIds"`
+}
+
+type Module struct {
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	AnsibleRole      string   `json:"ansibleRole"`
+	Version          string   `json:"version"`
+	AllowedRoles     []string `json:"allowedRoles"`
+	SupportedDistros []string `json:"supportedDistros"`
+}
+
+// Parse decodes and sanity-checks catalog YAML.
+func Parse(data []byte) (*Catalog, error) {
+	var c Catalog
+	if err := yaml.UnmarshalStrict(data, &c); err != nil {
+		return nil, fmt.Errorf("parse catalog: %w", err)
+	}
+	if err := c.check(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// Load reads a catalog file from disk.
+func Load(path string) (*Catalog, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(b)
+}
+
+func (c *Catalog) check() error {
+	for _, d := range c.Distros {
+		if d.MinEvaluatedRules <= 0 {
+			return fmt.Errorf("catalog: distro %s needs minEvaluatedRules > 0", d.ID)
+		}
+	}
+	for _, e := range c.ImageExceptions {
+		if e.Justification == "" || e.ApprovedBy == "" || e.ReviewBy == "" || len(e.RuleIDs) == 0 {
+			return fmt.Errorf("catalog: image exception %s needs ruleIds, justification, approvedBy and reviewBy", e.ID)
+		}
+		for _, d := range e.Distros {
+			if c.Distro(d) == nil {
+				return fmt.Errorf("catalog: image exception %s names unknown distro %s", e.ID, d)
+			}
+		}
+	}
+	for _, r := range c.Roles {
+		for _, d := range c.Distros {
+			if _, ok := d.OSCAPProfiles[r.OSCAPBase]; !ok {
+				return fmt.Errorf("catalog: distro %s has no oscap profile %q needed by role %s", d.ID, r.OSCAPBase, r.ID)
+			}
+		}
+	}
+	for _, m := range c.Modules {
+		for _, r := range m.AllowedRoles {
+			if c.Role(r) == nil {
+				return fmt.Errorf("catalog: module %s allows unknown role %s", m.ID, r)
+			}
+		}
+		for _, d := range m.SupportedDistros {
+			if c.Distro(d) == nil {
+				return fmt.Errorf("catalog: module %s supports unknown distro %s", m.ID, d)
+			}
+		}
+	}
+	for _, p := range c.ComputeProfiles {
+		for _, t := range c.Targets {
+			if p.Sizes[t.Provider] == "" {
+				return fmt.Errorf("catalog: compute profile %s has no size for provider %s", p.ID, t.Provider)
+			}
+		}
+	}
+	return nil
+}
+
+func find[T any](items []T, id string, key func(T) string) *T {
+	i := slices.IndexFunc(items, func(t T) bool { return key(t) == id })
+	if i < 0 {
+		return nil
+	}
+	return &items[i]
+}
+
+func (c *Catalog) Distro(id string) *Distro {
+	return find(c.Distros, id, func(d Distro) string { return d.ID })
+}
+func (c *Catalog) Target(id string) *Target {
+	return find(c.Targets, id, func(t Target) string { return t.ID })
+}
+func (c *Catalog) Role(id string) *Role {
+	return find(c.Roles, id, func(r Role) string { return r.ID })
+}
+func (c *Catalog) Profile(id string) *ComputeProfile {
+	return find(c.ComputeProfiles, id, func(p ComputeProfile) string { return p.ID })
+}
+func (c *Catalog) Module(id string) *Module {
+	return find(c.Modules, id, func(m Module) string { return m.ID })
+}

@@ -1,0 +1,18 @@
+---
+- name: Developer overlay load sysctl
+  ansible.builtin.command: sysctl --system
+  changed_when: true
+
+- name: Developer overlay reload sshd
+  ansible.builtin.service:
+    name: "{{ 'ssh' if forge_family == 'debian' else 'sshd' }}"
+    state: reloaded
+
+# ansible.posix.mount isn't available on hosts (ansible-core only).
+- name: Developer overlay remount tmp
+  ansible.builtin.command: mount -o remount,exec /tmp  # noqa: command-instead-of-module
+  changed_when: true
+
+- name: Developer overlay load audit rules
+  ansible.builtin.command: augenrules --load
+  changed_when: true

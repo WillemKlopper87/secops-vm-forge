@@ -1,0 +1,143 @@
+---
+# Remove every piece of per-host identity and build residue, then prove it.
+# Runs last; Packer's SSH session survives host-key and authorized_keys removal.
+
+# --- CrowdStrike: no AID may be captured into the image ----------------------
+- name: Check falconctl is installed (an image without Falcon must not ship)
+  ansible.builtin.stat:
+    path: /opt/CrowdStrike/falconctl
+  register: forge_seal_falconctl
+  failed_when: not forge_seal_falconctl.stat.exists
+
+- name: Stop Falcon sensor
+  ansible.builtin.systemd_service:
+    name: falcon-sensor
+    state: stopped
+
+- name: Delete any Falcon AID
+  ansible.builtin.command: /opt/CrowdStrike/falconctl -d -f --aid
+  register: forge_seal_aid_delete
+  changed_when: true
+  failed_when: false   # nothing to delete when the sensor never ran
+
+- name: Read Falcon AID
+  ansible.builtin.command: /opt/CrowdStrike/falconctl -g --aid
+  register: forge_seal_aid
+  changed_when: false
+  failed_when: false
+
+# falconctl reports e.g. 'aid is not set.' when empty; a 32-hex value means
+# an AID would be cloned into every VM.
+- name: Assert no AID is set
+  ansible.builtin.assert:
+    that: not (forge_seal_aid.stdout is search('[0-9a-f]{32}'))
+    fail_msg: "A Falcon AID is still set ({{ forge_seal_aid.stdout }}); refusing to seal"
+
+# --- Log forwarding and inventory state --------------------------------------
+- name: Stop rsyslog and osqueryd
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop: [rsyslog, osqueryd]
+
+- name: Find forwarder queue files and osquery state
+  ansible.builtin.find:
+    paths: [/var/lib/rsyslog, /var/spool/rsyslog, /var/osquery, /var/log/osquery]
+    patterns: ["forge_siem*", "osquery.db", "*.log", "*.pidfile", "imfile-state*"]
+    file_type: any
+    recurse: false
+  register: forge_seal_state
+
+- name: Remove forwarder queue and osquery state
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ forge_seal_state.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# --- Forge build residue -----------------------------------------------------
+- name: Remove build working files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /var/lib/forge-build
+    - /etc/forge/request.json
+    - /etc/forge/callback-token
+
+# --- OS identity -------------------------------------------------------------
+- name: Remove SSH host keys (regenerated at first boot)
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: "ssh_host_*"
+  register: forge_seal_hostkeys
+
+- name: Delete SSH host keys
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ forge_seal_hostkeys.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# --machine-id writes "uninitialized", which makes systemd treat the next boot
+# as a first boot and generate a fresh ID.
+- name: Reset cloud-init state, logs, seed and machine-id
+  ansible.builtin.command: cloud-init clean --logs --seed --machine-id
+  changed_when: true
+
+- name: Check machine-id was reset
+  ansible.builtin.command: cat /etc/machine-id
+  register: forge_seal_machine_id
+  changed_when: false
+  failed_when: forge_seal_machine_id.stdout | trim not in ['', 'uninitialized']
+
+- name: Remove D-Bus machine-id copy
+  ansible.builtin.file:
+    path: /var/lib/dbus/machine-id
+    state: absent
+
+# --- Logs and history --------------------------------------------------------
+- name: Rotate and vacuum the journal
+  ansible.builtin.shell: journalctl --rotate && journalctl --vacuum-time=1s
+  changed_when: true
+
+- name: Truncate log files (keep files and permissions for CIS checks)
+  ansible.builtin.command: find /var/log -type f -exec truncate -s 0 {} +
+  changed_when: true
+
+- name: Remove shell histories
+  ansible.builtin.shell: |
+    set -o pipefail
+    find /root /home -maxdepth 2 -name '.*_history' -type f -delete
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Remove cloud-init sudo grant for the build user
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-cloud-init-users
+    state: absent
+
+# Last: drops the temporary Packer key from the build user. (Provisioning also
+# locks every default admin account; see forge_cloud_admin_lockdown.)
+- name: Clear authorized_keys of the build user
+  when: forge_provider != 'azure'
+  ansible.builtin.copy:
+    content: ""
+    dest: "/home/{{ forge_build_user }}/.ssh/authorized_keys"
+    owner: "{{ forge_build_user }}"
+    group: "{{ forge_build_user }}"
+    mode: "0600"
+
+- name: Flush filesystem buffers
+  ansible.builtin.command: sync
+  changed_when: false
+
+# Azure: generalize the VM. Deletes the build user (and its key), host keys
+# and agent state; must be the very last step.
+- name: Deprovision for Azure image capture
+  when: forge_provider == 'azure'
+  ansible.builtin.command: waagent -force -deprovision+user
+  changed_when: true

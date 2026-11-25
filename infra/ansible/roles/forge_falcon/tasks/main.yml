@@ -1,0 +1,67 @@
+---
+# CrowdStrike Falcon in golden-image mode:
+#   - install the pinned sensor and set the CID,
+#   - leave the service ENABLED so it starts at every VM's first boot,
+#   - keep it STOPPED during the build, and
+#   - forge_seal deletes any AID and asserts none is set before capture.
+# On first boot each VM registers a new, unique AID; cloud-init then applies
+# grouping tags and restarts the sensor.
+
+- name: Check Falcon inputs
+  ansible.builtin.assert:
+    that:
+      - falcon_sensor_url[forge_distro_cfg.family] != 'REPLACE'
+      - falcon_sensor_sha256[forge_distro_cfg.family] | length == 64
+      - falcon_cid | length > 0
+    fail_msg: Set falcon_sensor_url/sha256 in group_vars and FALCON_CID in the CI environment
+  no_log: true
+
+- name: Download Falcon sensor
+  ansible.builtin.get_url:
+    url: "{{ falcon_sensor_url[forge_distro_cfg.family] }}"
+    dest: "/var/lib/forge-build/falcon-sensor.{{ 'deb' if forge_distro_cfg.family == 'debian' else 'rpm' }}"
+    checksum: "sha256:{{ falcon_sensor_sha256[forge_distro_cfg.family] }}"
+    headers: "{{ falcon_download_headers }}"
+    mode: "0600"
+  no_log: true
+
+- name: Install Falcon sensor (deb)
+  when: forge_distro_cfg.family == 'debian'
+  ansible.builtin.apt:
+    deb: /var/lib/forge-build/falcon-sensor.deb
+    lock_timeout: 600
+
+# Integrity comes from the pinned SHA-256 above. To also enforce CrowdStrike's
+# RPM signature, import their GPG key with ansible.builtin.rpm_key and drop
+# disable_gpg_check.
+- name: Install Falcon sensor (rpm)
+  when: forge_distro_cfg.family == 'rhel'
+  ansible.builtin.dnf:
+    name: /var/lib/forge-build/falcon-sensor.rpm
+    state: present
+    disable_gpg_check: true
+
+- name: Keep the sensor stopped during the build
+  ansible.builtin.systemd_service:
+    name: falcon-sensor
+    state: stopped
+
+- name: Set customer ID
+  ansible.builtin.command:
+    argv: "{{ ['/opt/CrowdStrike/falconctl', '-s', '-f', '--cid=' + falcon_cid]
+              + (['--provisioning-token=' + falcon_provisioning_token] if falcon_provisioning_token | length > 0 else []) }}"
+  changed_when: true
+  no_log: true
+
+- name: Enable the sensor for every boot (do not start it now)
+  ansible.builtin.systemd_service:
+    name: falcon-sensor
+    enabled: true
+    state: stopped
+
+- name: Lock down Falcon unit and install directory
+  ansible.builtin.file:
+    path: /opt/CrowdStrike
+    owner: root
+    group: root
+    mode: "0750"

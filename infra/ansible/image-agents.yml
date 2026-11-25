@@ -1,0 +1,14 @@
+---
+# Step 4: mandatory telemetry and Forge tooling. Runs after CIS hardening so
+# the final scan covers everything these roles change.
+- name: Install security telemetry and Forge tooling
+  hosts: all
+  become: true
+  roles:
+    - forge_auditd
+    - forge_siem_forwarder
+    - forge_falcon
+    - forge_osquery
+    - forge_agent
+    - forge_ssh_ca
+    - forge_updates

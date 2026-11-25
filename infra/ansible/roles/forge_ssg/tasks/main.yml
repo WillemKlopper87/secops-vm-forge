@@ -1,0 +1,89 @@
+---
+# Install the SCAP content and tailoring files, then fetch the datastream to
+# the runner so `forge-imagereg tailor -datastream` can verify that every rule
+# and profile ID the catalog references exists in this exact content.
+
+- name: Install upstream ComplianceAsCode release
+  when: forge_distro_cfg.ssg_source == 'upstream'
+  block:
+    - name: Check SSG pin is set
+      ansible.builtin.assert:
+        that:
+          - forge_ssg_version != 'REPLACE'
+          - forge_ssg_sha256 | length == 64
+        fail_msg: Set forge_ssg_version and forge_ssg_sha256 in group_vars/all.yml
+    - name: Download SSG release
+      ansible.builtin.get_url:
+        url: "{{ forge_ssg_url }}"
+        dest: /var/lib/forge-build/ssg.zip
+        checksum: "sha256:{{ forge_ssg_sha256 }}"
+        mode: "0600"
+    - name: Unpack SSG release
+      ansible.builtin.unarchive:
+        src: /var/lib/forge-build/ssg.zip
+        dest: /var/lib/forge-build/
+        remote_src: true
+        creates: "/var/lib/forge-build/scap-security-guide-{{ forge_ssg_version }}"
+    - name: Create content directory
+      ansible.builtin.file:
+        path: "{{ forge_distro_cfg.ssg_datastream | dirname }}"
+        state: directory
+        mode: "0755"
+    - name: Install datastream
+      ansible.builtin.copy:
+        src: "/var/lib/forge-build/scap-security-guide-{{ forge_ssg_version }}/{{ forge_distro_cfg.ssg_ds_name }}"
+        dest: "{{ forge_distro_cfg.ssg_datastream }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+    - name: Record SSG version
+      ansible.builtin.copy:
+        content: "{{ forge_ssg_version }}\n"
+        dest: /usr/share/forge/ssg-VERSION
+        mode: "0644"
+
+- name: Install distro SCAP content
+  when: forge_distro_cfg.ssg_source == 'distro'
+  block:
+    - name: Install scap-security-guide
+      ansible.builtin.package:
+        name: scap-security-guide
+        state: present
+    - name: Record SSG package version
+      ansible.builtin.shell: |
+        set -o pipefail
+        rpm -q --qf '%{VERSION}-%{RELEASE}\n' scap-security-guide > /usr/share/forge/ssg-VERSION
+      args:
+        executable: /bin/bash
+        creates: /usr/share/forge/ssg-VERSION
+
+- name: Check datastream is present
+  ansible.builtin.stat:
+    path: "{{ forge_distro_cfg.ssg_datastream }}"
+  register: forge_ssg_ds
+  failed_when: not forge_ssg_ds.stat.exists
+
+- name: Install Forge tailoring files for this distro
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/share/forge/oscap/
+    owner: root
+    group: root
+    mode: "0644"
+  with_fileglob:
+    - "{{ playbook_dir }}/../oscap/{{ forge_distro }}-*.xml"
+
+- name: Create local build artifact directory
+  delegate_to: localhost
+  become: false
+  ansible.builtin.file:
+    path: "{{ forge_build_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Fetch datastream for rule-ID verification
+  ansible.builtin.fetch:
+    src: "{{ forge_distro_cfg.ssg_datastream }}"
+    dest: "{{ forge_build_dir }}/datastream.xml"
+    flat: true

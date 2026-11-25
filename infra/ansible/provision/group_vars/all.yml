@@ -1,0 +1,46 @@
+---
+# Pins for catalog modules. Keys and `version` must match catalog/catalog.yaml
+# (checked by infra/infra_test.go). Fill every REPLACE with the publisher's
+# official checksum before publishing a bundle; roles refuse to run otherwise.
+# Point forge_download_base at an internal mirror: provisioned VMs sit in
+# private subnets and should not need internet egress.
+
+forge_download_base:
+  nodejs: https://nodejs.org/dist
+  golang: https://go.dev/dl
+  kubectl: https://dl.k8s.io/release
+  helm: https://get.helm.sh
+  docker_deb: https://download.docker.com/linux/ubuntu
+  docker_rpm: https://download.docker.com/linux/centos
+
+forge_catalog_pins:
+  docker-ce:
+    version: "27.3.1"
+    # Docker's release signing key. VERIFY against https://docs.docker.com/engine/install/
+    gpg_fingerprint: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+    deb_version: "5:27.3.1-1~ubuntu.24.04~noble"
+    rpm_version: "27.3.1-1.el9"
+  python-312:
+    version: "3.12.7"          # distro python3.12 at its patched level; minor version is enforced
+    uv_version: "0.5.4"
+  nodejs-22:
+    version: "22.11.0"
+    sha256: "REPLACE"          # node-v22.11.0-linux-x64.tar.xz from SHASUMS256.txt (verify its signature)
+  postgres-16-client:
+    version: "16.4"            # distro packages (Ubuntu 24.04 main / Rocky 9 AppStream module 16); major enforced
+  golang-123:
+    version: "1.23.3"
+    sha256: "REPLACE"          # go1.23.3.linux-amd64.tar.gz from https://go.dev/dl/?mode=json
+  k8s-cli:
+    version: "1.31.2"
+    kubectl_sha256: "REPLACE"  # https://dl.k8s.io/release/v1.31.2/bin/linux/amd64/kubectl.sha256
+    helm_version: "3.16.2"
+    helm_sha256: "REPLACE"     # https://get.helm.sh/helm-v3.16.2-linux-amd64.tar.gz.sha256sum
+  vscode-server:
+    version: "1.95.2"          # the VS Code client installs its server on connect; this role prepares the host
+
+# Default admin accounts created by cloud images / Azure; locked at first boot.
+forge_cloud_admin_users: [ubuntu, rocky, ec2-user, cloud-user, azureuser, forgeadmin, packer]
+
+# Server role owners get no sudo by default (strict CIS server profile).
+forge_server_owner_sudo: false

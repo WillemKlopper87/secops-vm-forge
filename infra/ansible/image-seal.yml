@@ -1,0 +1,9 @@
+---
+# Step 7 (last): strip per-host state so every VM launched from the image gets
+# its own identity: no Falcon AID, machine-id, SSH host keys, osquery state,
+# forwarder queue or build logs.
+- name: Seal image
+  hosts: all
+  become: true
+  roles:
+    - forge_seal

@@ -1,0 +1,76 @@
+{{define "content"}}
+{{$d := .Data}}
+<section class="card">
+  <h1>Missing a tool?</h1>
+  <p class="muted">The catalog has {{$d.ExistingMods}} reviewed modules. Ask for a new one here: catalog maintainers draft it
+    (with a local model, constrained by policy), DevOps and Security review the pull request, and it appears on the
+    request form once merged.</p>
+  {{if $d.Message}}<div class="alert" role="alert">{{$d.Message}}</div>{{end}}
+  <form method="post" action="/catalog" class="catalog-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="row3">
+      <div>
+        <label for="toolName">Tool</label>
+        <input id="toolName" name="toolName" value="{{$d.Form.ToolName}}" placeholder="Terraform CLI" required>
+      </div>
+      <div>
+        <label for="moduleId">Catalog ID</label>
+        <input id="moduleId" name="moduleId" class="mono" value="{{$d.Form.ModuleID}}" placeholder="terraform-19" required>
+      </div>
+      <div>
+        <label for="version">Exact version</label>
+        <input id="version" name="version" class="mono" value="{{$d.Form.Version}}" placeholder="1.9.8" required>
+      </div>
+    </div>
+    <label for="homepage">Official homepage (https)</label>
+    <input id="homepage" name="homepage" value="{{$d.Form.Homepage}}" placeholder="https://www.terraform.io" required>
+    <fieldset>
+      <legend>Needed on</legend>
+      <div class="cards">
+      {{range $d.Roles}}
+        <label class="choice"><input type="checkbox" name="roles" value="{{.}}" {{if has $d.Form.Roles .}}checked{{end}}><span><strong>{{.}}</strong></span></label>
+      {{end}}
+      </div>
+    </fieldset>
+    <label for="justification">Why do you need it?</label>
+    <textarea id="justification" name="justification" rows="3" required>{{$d.Form.Justification}}</textarea>
+    <div class="actions"><button class="button primary">Request tool</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>{{if $d.Maintainer}}All catalog requests{{else}}My catalog requests{{end}}</h2>
+  {{if $d.Requests}}
+  <table>
+    <thead><tr><th>#</th><th>Tool</th><th>Version</th><th>Roles</th><th>Requested by</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {{range $d.Requests}}
+      <tr>
+        <td>{{.ID}}</td>
+        <td><a href="{{.Homepage}}" rel="noopener noreferrer">{{.ToolName}}</a> <span class="mono small muted">{{.ModuleID}}</span>
+          <div class="small muted">{{.Justification}}</div></td>
+        <td class="mono">{{.Version}}</td>
+        <td>{{join .Roles ", "}}</td>
+        <td>{{.Requester}}{{if .Team}} <span class="muted">· {{.Team}}</span>{{end}}<div class="small muted">{{ts .CreatedAt}}</div></td>
+        <td><span class="state state-{{.Status}}">{{.Status}}</span>
+          {{if .PRURL}}<div><a href="{{.PRURL}}" rel="noopener noreferrer">pull request</a></div>{{end}}
+          {{if .Note}}<div class="small muted">{{.Note}}</div>{{end}}</td>
+        <td>
+          {{if $d.Maintainer}}
+          <a class="button" href="/api/v1/catalog/requests/{{.ID}}/spec">Download spec</a>
+          <form method="post" action="/catalog/{{.ID}}/status" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <select name="status" aria-label="Status">{{$cur := .Status}}{{range $d.Statuses}}<option value="{{.}}" {{if eq . $cur}}selected{{end}}>{{.}}</option>{{end}}</select>
+            <input name="prUrl" placeholder="PR URL" value="{{.PRURL}}" aria-label="Pull request URL">
+            <input name="note" placeholder="Note" value="{{.Note}}" aria-label="Note">
+            <button class="button">Save</button>
+          </form>
+          {{end}}
+        </td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No requests yet.</p>{{end}}
+</section>
+{{end}}

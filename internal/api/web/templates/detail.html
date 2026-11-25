@@ -1,0 +1,80 @@
+{{define "content"}}
+{{$d := .Data}}
+<section class="card" id="request" data-request-id="{{$d.Record.RequestID}}" data-live="{{if or (eq $d.Status.State "ready") (eq $d.Status.State "rejected") (eq $d.Status.State "destroyed") (eq $d.Status.State "failed")}}false{{else}}true{{end}}">
+  <div class="card-head">
+    <div>
+      <h1 class="mono">{{$d.Record.Hostname}}</h1>
+      <p class="muted">{{$d.Record.RequestID}} · {{$d.Record.Role}} · team {{or $d.Record.Team "—"}} · owner {{$d.Record.Owner}}</p>
+    </div>
+    <span id="state" class="state state-{{$d.Status.State}}">{{$d.Status.State}}</span>
+  </div>
+
+  <ol class="stepper" id="stepper">
+    {{range $d.Stages}}<li class="{{.Status}}" data-stage="{{.Stage}}">{{.Label}}</li>{{end}}
+  </ol>
+
+  <div class="split-2">
+    <div class="log" id="log" aria-live="polite">
+      {{range $d.Status.Events}}<div><span class="mono muted">{{ts .At}}</span> <span class="tag">{{.Stage}}</span> {{.Msg}}</div>{{end}}
+    </div>
+    <dl class="gate" id="gate">
+      <dt>CrowdStrike AID</dt><dd class="mono" data-field="aid">{{or $d.Status.AID "waiting…"}}</dd>
+      <dt>SIEM nonce indexed</dt><dd data-field="siem">{{ts $d.Status.SIEMAt}}</dd>
+      <dt>CIS L1 (OpenSCAP)</dt><dd data-field="cis">{{with $d.Status.CIS}}{{printf "%.1f" .Percent}}% · {{len .ExceptedFails}} documented exception(s){{else}}—{{end}}</dd>
+      <dt>Access</dt><dd data-field="access">{{with $d.Status.Access}}{{.Detail}}{{else}}—{{end}}</dd>
+    </dl>
+  </div>
+</section>
+
+{{if $d.CanDecide}}
+<section class="card">
+  <h2>Your decision <span class="tier tier-{{$d.Record.Tier}}">{{$d.Record.Tier}}</span></h2>
+  <form method="post" action="/requests/{{$d.Record.RequestID}}/decision" class="decision">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="reason">Reason <span class="muted">(required to reject; recorded in the audit log)</span></label>
+    <input id="reason" name="reason">
+    <div class="actions">
+      <button class="button primary" name="decision" value="approve">Approve</button>
+      <button class="button danger" name="decision" value="reject">Reject</button>
+    </div>
+  </form>
+</section>
+{{end}}
+
+{{if $d.CanSecOps}}
+<section class="card warn">
+  <h2>Quarantined</h2>
+  <p>The VM is isolated (SecOps jump host only). It is destroyed automatically after 24 hours unless released.</p>
+  <form method="post" action="/requests/{{$d.Record.RequestID}}/quarantine" class="actions">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button class="button" name="action" value="release">Release (manual handover)</button>
+    <button class="button danger" name="action" value="destroy">Destroy now</button>
+  </form>
+</section>
+{{end}}
+
+{{if and $d.IsOwner (eq $d.Status.State "ready")}}
+<section class="card">
+  <h2>Your VM</h2>
+  <p>Get a fresh 8-hour SSH certificate any time with <code>forgectl ssh {{$d.Record.RequestID}}</code>.</p>
+  <form method="post" action="/requests/{{$d.Record.RequestID}}/lease" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="days">Extend lease by</label>
+    <select id="days" name="days">{{range $d.LeaseOption}}<option value="{{.}}">{{.}} days</option>{{end}}</select>
+    <button class="button">Extend</button>
+  </form>
+</section>
+{{end}}
+
+<section class="card">
+  <h2>Audit trail</h2>
+  {{if $d.Audit}}
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead>
+    <tbody>
+    {{range $d.Audit}}<tr><td>{{ts .At}}</td><td>{{.Actor}}</td><td>{{.Action}}</td><td class="mono small">{{printf "%s" .Detail}}</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No audit events.</p>{{end}}
+</section>
+{{end}}

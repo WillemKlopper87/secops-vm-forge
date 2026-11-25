@@ -1,0 +1,57 @@
+---
+# kubectl and helm from official release binaries, checksum-pinned.
+- name: Load pins
+  ansible.builtin.set_fact:
+    k8s_pin: "{{ forge_catalog_pins['k8s-cli'] }}"
+
+- name: Check pins
+  ansible.builtin.assert:
+    that:
+      - k8s_pin.version == forge_module_version
+      - k8s_pin.kubectl_sha256 | length == 64
+      - k8s_pin.helm_sha256 | length == 64
+    fail_msg: Set kubectl_sha256 and helm_sha256 for k8s-cli before publishing the bundle
+
+- name: Install kubectl
+  ansible.builtin.get_url:
+    url: "{{ forge_download_base.kubectl }}/v{{ k8s_pin.version }}/bin/linux/amd64/kubectl"
+    dest: /usr/local/bin/kubectl
+    checksum: "sha256:{{ k8s_pin.kubectl_sha256 }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download helm
+  ansible.builtin.get_url:
+    url: "{{ forge_download_base.helm }}/helm-v{{ k8s_pin.helm_version }}-linux-amd64.tar.gz"
+    dest: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+    checksum: "sha256:{{ k8s_pin.helm_sha256 }}"
+    mode: "0600"
+
+- name: Create helm directory
+  ansible.builtin.file:
+    path: "/opt/helm-{{ k8s_pin.helm_version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unpack helm
+  ansible.builtin.unarchive:
+    src: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+    dest: "/opt/helm-{{ k8s_pin.helm_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "/opt/helm-{{ k8s_pin.helm_version }}/linux-amd64/helm"
+
+- name: Put helm on PATH
+  ansible.builtin.file:
+    src: "/opt/helm-{{ k8s_pin.helm_version }}/linux-amd64/helm"
+    dest: /usr/local/bin/helm
+    state: link
+
+- name: Remove helm download
+  ansible.builtin.file:
+    path: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+    state: absent

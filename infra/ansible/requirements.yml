@@ -1,0 +1,7 @@
+---
+# Collections used by Forge roles and by ComplianceAsCode-generated playbooks.
+collections:
+  - name: ansible.posix
+    version: ">=1.5.0,<3.0.0"
+  - name: community.general
+    version: ">=8.0.0,<12.0.0"

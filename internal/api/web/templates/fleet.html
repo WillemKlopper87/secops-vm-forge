@@ -1,0 +1,31 @@
+{{define "content"}}
+<section class="card">
+  <div class="card-head">
+    <h1>Active fleet</h1>
+    <span class="muted">{{len .Data}} VM(s) visible to you</span>
+  </div>
+  {{if .Data}}
+  <table>
+    <thead><tr><th>Hostname</th><th>Role</th><th>Owner</th><th>Team</th><th>State</th><th>CrowdStrike AID</th><th>CIS L1</th><th>Telemetry (hourly)</th><th>Since</th></tr></thead>
+    <tbody>
+    {{range .Data}}
+      <tr>
+        <td class="mono"><a href="/requests/{{.RequestID}}">{{.Hostname}}</a></td>
+        <td>{{.Role}}</td><td>{{.Owner}}</td><td>{{.Team}}</td>
+        <td><span class="state state-{{.State}}">{{or .State "unknown"}}</span></td>
+        <td class="mono small">{{or .AID "—"}}</td><td>{{or .CIS "—"}}</td>
+        <td>
+          {{with .Health}}
+            {{if .Healthy}}<span class="state state-ready">healthy</span>
+            {{else}}<span class="state state-quarantined" title="{{.Reason}}">unhealthy</span> <span class="small">{{.Reason}} · since {{ts .UnhealthySince}}</span>{{end}}
+            <div class="small muted">Falcon {{ts .FalconLastSeen}} · SIEM {{ts .SIEMLastSeen}}</div>
+          {{else}}{{if .Stopped}}<span class="muted">stopped (lease)</span>{{else}}<span class="muted">not checked yet</span>{{end}}{{end}}
+        </td>
+        <td>{{ts .CreatedAt}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">No active VMs.</p>{{end}}
+</section>
+{{end}}

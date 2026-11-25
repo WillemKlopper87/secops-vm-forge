@@ -1,0 +1,40 @@
+// Package tailor turns the catalog into OpenSCAP tailoring files: one per
+// (distro, OSCAP base), each deselecting that distro's image exceptions.
+package tailor
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/your-org/forge/internal/catalog"
+	"github.com/your-org/forge/internal/gates/oscap"
+)
+
+// Generate returns file name -> content for every tailoring file.
+func Generate(cat *catalog.Catalog) (map[string][]byte, error) {
+	// Timestamp derives from the catalog version so output is reproducible.
+	stamp, err := time.Parse("v2006.01.2", cat.Version)
+	if err != nil {
+		stamp = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	out := map[string][]byte{}
+	for _, d := range cat.Distros {
+		for _, base := range cat.OSCAPBases() {
+			body, err := oscap.Tailoring(oscap.TailoringSpec{
+				ID:          fmt.Sprintf("xccdf_forge_tailoring_%s_%s", strings.ReplaceAll(d.ID, ".", ""), base),
+				Benchmark:   d.SSGDatastream,
+				ProfileID:   catalog.TailoredProfileID(base),
+				Extends:     d.OSCAPProfiles[base],
+				Title:       fmt.Sprintf("Forge %s (%s, catalog %s)", base, d.Name, cat.Version),
+				Deselect:    cat.ImageExceptionRules(d.ID),
+				GeneratedAt: stamp,
+			})
+			if err != nil {
+				return nil, err
+			}
+			out[catalog.TailoringFile(d.ID, base)] = body
+		}
+	}
+	return out, nil
+}

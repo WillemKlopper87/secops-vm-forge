@@ -1,0 +1,30 @@
+# Copy to pilot.pkrvars.hcl (git-ignored) and fill in. No secrets here:
+# FALCON_CID and SIEM_CA_PEM come from the environment.
+region            = "eu-west-1"
+subnet_id         = "subnet-0123456789abcdef0"
+security_group_id = "sg-0123456789abcdef0"
+ssh_allowed_cidrs = ["10.20.0.0/24"] # build runner subnet + bastions
+kms_key_id        = "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000"
+image_version     = "2026.12.1"
+bundle_pubkey     = "BASE64_ED25519_PUBLIC_KEY"
+ssh_user_ca_pubkey = "ssh-ed25519 AAAA... vault-ssh-ca"
+ami_users         = []
+
+# Azure (azure-* sources; az login first)
+azure_subscription_id        = "00000000-0000-0000-0000-000000000000"
+azure_location               = "southafricanorth"
+azure_build_resource_group   = "rg-forge-image-build"
+azure_vnet_resource_group    = "rg-net-zan"
+azure_vnet_name              = "vnet-eng"
+azure_subnet_name            = "snet-image-build"
+azure_gallery_resource_group = "rg-forge-images"
+azure_gallery_name           = "forge"
+
+# vSphere (vsphere-* sources; VSPHERE_SERVER/USER/PASSWORD in the environment)
+vsphere_datacenter         = "DC1"
+vsphere_cluster            = "Cluster-Eng"
+vsphere_datastore          = "vsanDatastore"
+vsphere_build_network      = "pg-image-build"
+vsphere_template_folder    = "forge-templates"
+vsphere_build_ssh_pubkey   = "ssh-ed25519 AAAA... (ssh-keygen -t ed25519 -f /tmp/packer-build-key)"
+vsphere_build_ssh_key_file = "/tmp/packer-build-key"

@@ -1,0 +1,22 @@
+## Forge security-telemetry tamper detection. SIEM correlation rules key on
+## the -k values. Root can still stop these agents (developers keep sudo);
+## the goal is that doing so is always visible before the agent goes quiet.
+
+## Falcon sensor
+-w /opt/CrowdStrike/ -p wa -k forge_tamper_falcon
+-w /usr/lib/systemd/system/falcon-sensor.service -p wa -k forge_tamper_falcon
+-a always,exit -F path=/opt/CrowdStrike/falconctl -F perm=x -F auid>=1000 -F auid!=unset -k forge_falconctl
+
+## Log forwarding
+-w /etc/rsyslog.conf -p wa -k forge_tamper_siem
+-w /etc/rsyslog.d/ -p wa -k forge_tamper_siem
+-w /etc/forge/ -p wa -k forge_tamper_forge
+-w /usr/local/sbin/forge-agent -p wa -k forge_tamper_forge
+
+## Audit and inventory configuration
+-w /etc/audit/ -p wa -k forge_tamper_audit
+-w /etc/osquery/ -p wa -k forge_tamper_osquery
+
+## Service control by interactive users (stop/disable/mask of any unit)
+-a always,exit -F path=/usr/bin/systemctl -F perm=x -F auid>=1000 -F auid!=unset -k forge_systemctl
+-w /etc/systemd/system/ -p wa -k forge_systemd_units

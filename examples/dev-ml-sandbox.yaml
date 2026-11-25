@@ -1,0 +1,14 @@
+# Developer VM: auto-approved within quota (standing CIS exceptions only).
+apiVersion: forge.secops.internal/v1alpha1
+kind: HardenedVMRequest
+spec:
+  hostname: dev-ml-sandbox-01
+  distro: ubuntu-24.04
+  target: aws-eu-west-1
+  computeProfile: engineering
+  leaseDays: 180
+  role: developer
+  modules:
+    - id: docker-ce
+    - id: python-312
+    - id: k8s-cli

@@ -1,0 +1,42 @@
+---
+# VS Code Remote-SSH installs its own server into the user's home on first
+# connect (version follows the client). This role prepares the host and
+# checks the SSH forwarding it depends on (developer EXC-DEV-002).
+- name: Load pins
+  ansible.builtin.set_fact:
+    vsc_pin: "{{ forge_catalog_pins['vscode-server'] }}"
+
+- name: Check request
+  ansible.builtin.assert:
+    that:
+      - vsc_pin.version == forge_module_version
+      - forge_role == 'developer'
+    fail_msg: VS Code Server is only offered on developer VMs (needs SSH TCP forwarding)
+
+- name: Install prerequisites
+  ansible.builtin.package:
+    name: "{{ ['tar', 'curl', 'procps', 'libstdc++6'] if forge_family == 'debian' else ['tar', 'curl', 'procps-ng', 'libstdc++'] }}"
+    state: present
+
+- name: Raise inotify watch limit for the file watcher
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/91-forge-vscode.conf
+    content: "fs.inotify.max_user_watches = 524288\n"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: VS Code server load sysctl
+
+- name: Read effective sshd TCP forwarding
+  ansible.builtin.shell: |
+    set -o pipefail
+    sshd -T | awk '$1 == "allowtcpforwarding" {print $2}'
+  args:
+    executable: /bin/bash
+  register: vsc_fwd
+  changed_when: false
+
+- name: Check Remote-SSH will work
+  ansible.builtin.assert:
+    that: vsc_fwd.stdout | trim == 'yes'
+    fail_msg: AllowTcpForwarding is not yes; Remote-SSH would fail (developer overlay must run first)

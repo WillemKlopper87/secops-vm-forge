@@ -1,0 +1,24 @@
+---
+# Installs one catalog module on both distros in containers.
+#   MOLECULE_MODULE_ID=terraform-19 molecule test -s catalog   (from infra/ansible/provision)
+# Modules that need systemd services (e.g. docker-ce) are not container-testable here.
+dependency:
+  name: galaxy
+  enabled: false
+driver:
+  name: docker
+platforms:
+  - name: ubuntu-24.04
+    image: docker.io/library/ubuntu:24.04
+    pre_build_image: false
+  - name: rocky-9
+    image: docker.io/rockylinux/rockylinux:9
+    pre_build_image: false
+provisioner:
+  name: ansible
+  env:
+    ANSIBLE_ROLES_PATH: ../../roles
+verifier:
+  name: ansible
+scenario:
+  test_sequence: [destroy, create, prepare, converge, idempotence, destroy]

@@ -1,0 +1,14 @@
+---
+forge_base_packages:
+  debian:
+    - openscap-scanner   # oscap binary; content comes from forge_ssg
+    - ansible-core       # used by cloud-init for the provision-time pull model
+    - unzip
+    - python3-apt
+    - ca-certificates
+  rhel:
+    - openscap-scanner
+    - ansible-core
+    - unzip
+    - yum-utils          # needs-restarting
+    - ca-certificates

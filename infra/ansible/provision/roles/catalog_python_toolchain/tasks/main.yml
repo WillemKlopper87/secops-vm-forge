@@ -1,0 +1,42 @@
+---
+# Python 3.12 from the distro (security-patched by unattended updates) plus a
+# pinned uv in its own virtualenv.
+- name: Load pins
+  ansible.builtin.set_fact:
+    py_pin: "{{ forge_catalog_pins['python-312'] }}"
+
+- name: Check requested version matches the pin
+  ansible.builtin.assert:
+    that: py_pin.version == forge_module_version
+
+- name: Install Python 3.12
+  ansible.builtin.package:
+    name: "{{ ['python3.12', 'python3.12-venv', 'python3-pip'] if forge_family == 'debian' else ['python3.12', 'python3.12-pip'] }}"
+    state: present
+
+- name: Read installed Python version
+  ansible.builtin.command: python3.12 -c "import platform; print(platform.python_version())"
+  register: py_version
+  changed_when: false
+
+- name: Check major.minor matches the catalog
+  ansible.builtin.assert:
+    that: (py_version.stdout | trim).split('.')[:2] == py_pin.version.split('.')[:2]
+    fail_msg: "Installed Python {{ py_version.stdout }} does not match catalog {{ py_pin.version }}"
+
+- name: Create uv virtualenv
+  ansible.builtin.command: python3.12 -m venv /opt/forge/uv
+  args:
+    creates: /opt/forge/uv/bin/python
+
+- name: Install pinned uv
+  ansible.builtin.pip:
+    name: "uv=={{ py_pin.uv_version }}"
+    virtualenv: /opt/forge/uv
+
+- name: Put uv on PATH
+  ansible.builtin.file:
+    src: "/opt/forge/uv/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [uv, uvx]

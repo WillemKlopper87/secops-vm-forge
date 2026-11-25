@@ -1,0 +1,54 @@
+---
+# osqueryd: scheduled inventory with differential (added/removed) results,
+# written to /var/log/osquery and forwarded by rsyslog (local3).
+# forge_seal deletes the osquery database so each VM's first run reports its
+# full inventory as "added".
+
+- name: Check osquery pin
+  ansible.builtin.assert:
+    that:
+      - osquery_url[forge_distro_cfg.family] != 'REPLACE'
+      - osquery_sha256[forge_distro_cfg.family] | length == 64
+    fail_msg: Set osquery_url and osquery_sha256 in group_vars/all.yml
+
+- name: Download osquery
+  ansible.builtin.get_url:
+    url: "{{ osquery_url[forge_distro_cfg.family] }}"
+    dest: "/var/lib/forge-build/osquery.{{ 'deb' if forge_distro_cfg.family == 'debian' else 'rpm' }}"
+    checksum: "sha256:{{ osquery_sha256[forge_distro_cfg.family] }}"
+    mode: "0600"
+
+- name: Install osquery (deb)
+  when: forge_distro_cfg.family == 'debian'
+  ansible.builtin.apt:
+    deb: /var/lib/forge-build/osquery.deb
+    lock_timeout: 600
+
+- name: Install osquery (rpm; integrity from the pinned SHA-256)
+  when: forge_distro_cfg.family == 'rhel'
+  ansible.builtin.dnf:
+    name: /var/lib/forge-build/osquery.rpm
+    state: present
+    disable_gpg_check: true
+
+- name: Install osquery flags and config
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/osquery/{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop:
+    - osquery.flags
+    - osquery.conf
+  notify: Restart osqueryd
+
+- name: Validate osquery config
+  ansible.builtin.command: osqueryd --flagfile=/etc/osquery/osquery.flags --config_check
+  changed_when: false
+
+- name: Enable osqueryd
+  ansible.builtin.systemd_service:
+    name: osqueryd
+    enabled: true
+    state: started

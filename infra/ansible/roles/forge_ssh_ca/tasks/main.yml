@@ -1,0 +1,44 @@
+---
+# Trust the Vault SSH user CA and require each account's certificate
+# principals to be listed in /etc/ssh/auth_principals/<user> (written at
+# provisioning for the owner only). Accounts without a principals file, such
+# as the cloud default user, cannot log in with a certificate.
+
+- name: Check CA key input
+  ansible.builtin.assert:
+    that: forge_ssh_user_ca_pubkey is match('^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) [A-Za-z0-9+/=]+')
+    fail_msg: forge_ssh_user_ca_pubkey must be the Vault SSH CA public key (vault read -field=public_key <mount>/config/ca)
+
+- name: Install user CA public key
+  ansible.builtin.copy:
+    dest: /etc/ssh/forge_user_ca.pub
+    content: "{{ forge_ssh_user_ca_pubkey | trim }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create principals directory
+  ansible.builtin.file:
+    path: /etc/ssh/auth_principals
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Sorts before ComplianceAsCode's 00-complianceascode-hardening.conf; sshd
+# keeps the first value it reads.
+- name: Configure sshd for certificate login
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-00-forge-ssh-ca.conf
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      # Managed by Forge image build.
+      TrustedUserCAKeys /etc/ssh/forge_user_ca.pub
+      AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+  notify: Reload sshd
+
+- name: Check sshd configuration
+  ansible.builtin.command: sshd -t
+  changed_when: false

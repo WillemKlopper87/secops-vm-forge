@@ -1,0 +1,41 @@
+---
+# Node.js LTS from the official tarball, checksum-pinned.
+- name: Load pins
+  ansible.builtin.set_fact:
+    node_pin: "{{ forge_catalog_pins['nodejs-22'] }}"
+    node_dir: "/opt/node-v{{ forge_catalog_pins['nodejs-22'].version }}-linux-x64"
+
+- name: Check pin
+  ansible.builtin.assert:
+    that:
+      - node_pin.version == forge_module_version
+      - node_pin.sha256 | length == 64
+    fail_msg: Set forge_catalog_pins['nodejs-22'].sha256 (official SHASUMS256.txt) before publishing the bundle
+
+- name: Download Node.js
+  ansible.builtin.get_url:
+    url: "{{ forge_download_base.nodejs }}/v{{ node_pin.version }}/node-v{{ node_pin.version }}-linux-x64.tar.xz"
+    dest: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+    checksum: "sha256:{{ node_pin.sha256 }}"
+    mode: "0600"
+
+- name: Unpack Node.js
+  ansible.builtin.unarchive:
+    src: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+    dest: /opt
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ node_dir }}/bin/node"
+
+- name: Put node, npm and npx on PATH
+  ansible.builtin.file:
+    src: "{{ node_dir }}/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [node, npm, npx, corepack]
+
+- name: Remove download
+  ansible.builtin.file:
+    path: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+    state: absent

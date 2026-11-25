@@ -1,0 +1,9 @@
+---
+- name: Load audit rules
+  ansible.builtin.command: augenrules --load
+  changed_when: true
+
+# auditd refuses `systemctl restart` (RefuseManualStop); use the service script.
+- name: Restart auditd
+  ansible.builtin.command: service auditd restart  # noqa: command-instead-of-module -- service/systemd modules hit RefuseManualStop
+  changed_when: true

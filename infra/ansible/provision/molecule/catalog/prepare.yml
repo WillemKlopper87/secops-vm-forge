@@ -1,0 +1,11 @@
+---
+- name: Prepare containers
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Install Python for Ansible
+      ansible.builtin.raw: >-
+        test -e /usr/bin/python3 ||
+        (command -v apt-get >/dev/null && apt-get update && apt-get install -y python3) ||
+        dnf install -y python3
+      changed_when: false

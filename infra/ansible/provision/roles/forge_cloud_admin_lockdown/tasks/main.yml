@@ -1,0 +1,44 @@
+---
+# Cloud images and Azure create a default admin with sudo (ubuntu, rocky,
+# ec2-user, forgeadmin). Forge never uses them: owners log in with SSH CA
+# certificates to their own account. Remove keys, revoke sudo, lock login.
+- name: Find cloud default admin accounts present on this host
+  ansible.builtin.getent:
+    database: passwd
+  register: lockdown_passwd
+
+- name: Select accounts to lock
+  ansible.builtin.set_fact:
+    lockdown_users: "{{ forge_cloud_admin_users | select('in', lockdown_passwd.ansible_facts.getent_passwd.keys()) | reject('equalto', forge_user) | list }}"
+
+- name: Remove their authorized keys
+  ansible.builtin.file:
+    path: "{{ lockdown_passwd.ansible_facts.getent_passwd[item][4] }}/.ssh/authorized_keys"
+    state: absent
+  loop: "{{ lockdown_users }}"
+
+- name: Lock password and disable login shell
+  ansible.builtin.user:
+    name: "{{ item }}"
+    password_lock: true
+    shell: /usr/sbin/nologin
+  loop: "{{ lockdown_users }}"
+
+- name: Remove cloud-init sudo grants
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-cloud-init-users
+    state: absent
+
+- name: Drop the accounts from admin groups
+  ansible.builtin.command: "gpasswd -d {{ item.0 | quote }} {{ item.1 | quote }}"
+  loop: "{{ lockdown_users | product(['sudo', 'wheel', 'adm']) | list }}"
+  register: lockdown_gpasswd
+  changed_when: lockdown_gpasswd.rc == 0
+  failed_when: false # not a member / group absent
+
+- name: Check none of them can still sudo
+  ansible.builtin.command: "sudo -l -U {{ item | quote }}"
+  loop: "{{ lockdown_users }}"
+  register: lockdown_sudo
+  changed_when: false
+  failed_when: lockdown_sudo.stdout is search('may run the following')

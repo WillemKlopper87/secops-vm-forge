@@ -1,0 +1,68 @@
+# Checks for catalog changes (usually draft PRs opened by forge-scaffold).
+# go test enforces: builtin-only modules, pins match the catalog, generated
+# roles match their reviewed forge-plan.json, and plans pass policy.
+name: catalog-pr
+
+on:
+  pull_request:
+    paths:
+      - "catalog/catalog.yaml"
+      - "infra/ansible/provision/**"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.changed.outputs.modules }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Go tests (catalog, pins, scaffold policy, re-render)
+        run: go test ./infra/ ./internal/scaffold/ ./internal/catalog/ ./internal/manifest/
+      - name: Lint the provisioning bundle
+        run: |
+          pipx install --include-deps ansible-lint
+          pipx install yamllint
+          yamllint -c .yamllint infra/ansible/provision
+          cd infra/ansible && ansible-lint provision/site.yml
+      - id: changed
+        name: Changed catalog modules with checksums filled
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mods=$(git diff --name-only "$BASE" HEAD -- 'infra/ansible/provision/roles/catalog_*' \
+            | sed -E 's#.*/roles/catalog_([^/]+)/.*#\1#' | tr '_' '-' | sort -u)
+          ready=()
+          for m in $mods; do
+            if awk -v m="  $m:" '$0==m{f=1;next} f&&/^  [a-z0-9-]+:$/{f=0} f' infra/ansible/provision/group_vars/all.yml | grep -q REPLACE; then
+              echo "::notice::$m still has REPLACE checksums; Molecule skipped until they are filled"
+            else
+              ready+=("$m")
+            fi
+          done
+          echo "modules=$(printf '%s\n' "${ready[@]}" | jq -R . | jq -sc 'map(select(length>0))')" >> "$GITHUB_OUTPUT"
+
+  molecule:
+    needs: checks
+    if: needs.checks.outputs.modules != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.checks.outputs.modules) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Molecule
+        run: pipx install --include-deps molecule && pipx inject molecule "molecule-plugins[docker]" ansible-core
+      - name: Converge on Ubuntu 24.04 and Rocky 9
+        working-directory: infra/ansible/provision
+        env:
+          MOLECULE_MODULE_ID: ${{ matrix.module }}
+        run: molecule test -s catalog

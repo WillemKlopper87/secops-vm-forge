@@ -1,0 +1,52 @@
+# {{ ansible_managed }}
+# Forge SIEM forwarding: TLS (x509/name), disk-assisted queue, JSON lines.
+
+global(
+  DefaultNetstreamDriverCAFile="/etc/forge/siem-ca.pem"
+)
+
+module(load="imfile")
+
+include(file="/etc/forge/rsyslog-meta.conf")
+
+# osquery differential results (filesystem logger)
+input(type="imfile" File="/var/log/osquery/osqueryd.results.log"
+      Tag="osquery-results" Facility="local3" Severity="info")
+input(type="imfile" File="/var/log/osquery/osqueryd.snapshots.log"
+      Tag="osquery-snapshots" Facility="local3" Severity="info")
+
+ruleset(name="forge_siem") {
+  action(
+    type="omfwd"
+    target="{{ siem_host }}"
+    port="{{ siem_port }}"
+    protocol="tcp"
+    StreamDriver="gtls"
+    StreamDriverMode="1"
+    StreamDriverAuthMode="x509/name"
+    StreamDriverPermittedPeers="{{ siem_tls_peer_name }}"
+    template="ForgeJSON"
+    queue.type="LinkedList"
+    queue.filename="forge_siem"
+    queue.maxDiskSpace="{{ siem_queue_max_disk }}"
+    queue.saveOnShutdown="on"
+    action.resumeRetryCount="-1"
+    action.resumeInterval="10"
+  )
+}
+
+# What leaves the host: authentication and privilege use, audit events
+# (local6, from audisp-syslog), osquery inventory (local3), kernel, Forge
+# verification nonces, and anything warning or worse.
+if (
+     $syslogfacility-text == "auth"
+  or $syslogfacility-text == "authpriv"
+  or $syslogfacility-text == "local6"
+  or $syslogfacility-text == "local3"
+  or $syslogfacility-text == "kern"
+  or $programname == "forge-verify"
+  or $programname == "sudo"
+  or $syslogseverity <= 4
+) then {
+  call forge_siem
+}

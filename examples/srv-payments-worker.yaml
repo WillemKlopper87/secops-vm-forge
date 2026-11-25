@@ -1,0 +1,14 @@
+# Server VM: strict CIS L1, needs team-lead approval and a change ticket.
+apiVersion: forge.secops.internal/v1alpha1
+kind: HardenedVMRequest
+spec:
+  hostname: srv-payments-worker-02
+  distro: rocky-9
+  target: aws-eu-west-1
+  computeProfile: standard
+  leaseDays: 365
+  role: server
+  ticketRef: CHG-20481
+  costCenter: CC-PAY-01
+  modules:
+    - id: postgres-16-client

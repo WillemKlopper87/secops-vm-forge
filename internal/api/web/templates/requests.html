@@ -1,0 +1,43 @@
+{{define "content"}}
+{{with .Data.Pending}}
+<section class="card">
+  <h1>Waiting for your approval</h1>
+  <table>
+    <thead><tr><th>Request</th><th>Hostname</th><th>Owner</th><th>Team</th><th>Role</th><th>Tier</th><th>Submitted</th></tr></thead>
+    <tbody>
+    {{range .}}
+      <tr>
+        <td><a href="/requests/{{.RequestID}}">{{.RequestID}}</a></td>
+        <td class="mono">{{.Hostname}}</td><td>{{.Owner}}</td><td>{{.Team}}</td><td>{{.Role}}</td>
+        <td><span class="tier tier-{{.Tier}}">{{.Tier}}</span></td><td>{{ts .CreatedAt}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+<section class="card">
+  <div class="card-head">
+    <h1>My requests</h1>
+    <a class="button" href="/requests/new">+ New hardened VM</a>
+  </div>
+  {{if .Data.Mine}}
+  <table>
+    <thead><tr><th>Request</th><th>Hostname</th><th>Role</th><th>State</th><th>Stage</th><th>Submitted</th></tr></thead>
+    <tbody>
+    {{range .Data.Mine}}
+      <tr class="{{if not .Active}}inactive{{end}}">
+        <td><a href="/requests/{{.RequestID}}">{{.RequestID}}</a></td>
+        <td class="mono">{{.Hostname}}</td><td>{{.Role}}</td>
+        <td><span class="state state-{{.State}}">{{or .State "unknown"}}</span></td>
+        <td>{{.Stage}}</td><td>{{ts .CreatedAt}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No requests yet.</p>
+  {{end}}
+</section>
+{{end}}

@@ -1,0 +1,77 @@
+# forge-worker configuration (FORGE_WORKER_CONFIG). No secrets here; set
+# FALCON_CLIENT_ID, FALCON_CLIENT_SECRET, SIEM_TOKEN, VAULT_TOKEN,
+# NOTIFY_WEBHOOK_URL and FORGE_CALLBACK_KEY in the environment.
+callbackBaseUrl: https://forge.internal.corp/api/v1/callback
+artifactDir: /var/lib/forge/artifacts      # shared with forge-api (same host or EFS)
+gitRepo: /var/lib/forge/requests-repo      # clone of the requests audit repo
+gitPush: true
+
+bundle:
+  url: https://artifacts.internal.corp/forge/bundle-REPLACE_COMMIT.tar.gz
+  commit: REPLACE_COMMIT
+
+tofu:
+  binary: /usr/local/bin/tofu
+  modulesDir: /opt/forge/infra/tofu/modules
+  workRoot: /var/lib/forge/tofu
+
+# Each target's `module` map is passed verbatim to infra/tofu/modules/<module>
+# as its `target` variable; required keys are checked per provider at startup.
+targets:
+  aws-eu-west-1:
+    provider: aws
+    bastion: bastion.internal.corp
+    module:
+      region: eu-west-1
+      subnet_id: subnet-0123456789abcdef0
+      quarantine_sg_id: sg-0aaaaaaaaaaaaaaaa   # ingress only from the SecOps jump host
+      access_sg_ids: [sg-0bbbbbbbbbbbbbbbb]     # ingress 22/tcp from the bastion
+      kms_key_id: arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000
+    backend:
+      type: s3
+      config: {bucket: forge-tofu-state, region: eu-west-1, encrypt: "true", use_lockfile: "true"}
+
+  azure-za-north:
+    provider: azure
+    bastion: bastion-za.internal.corp
+    module:
+      subscription_id: 00000000-0000-0000-0000-000000000000
+      resource_group: rg-forge-vms-zan
+      location: southafricanorth
+      subnet_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net-zan/providers/Microsoft.Network/virtualNetworks/vnet-eng/subnets/snet-forge
+      quarantine_nsg_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net-zan/providers/Microsoft.Network/networkSecurityGroups/nsg-forge-quarantine
+      access_nsg_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-net-zan/providers/Microsoft.Network/networkSecurityGroups/nsg-forge-access
+      disk_encryption_set_id: /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-forge-keys/providers/Microsoft.Compute/diskEncryptionSets/des-forge
+    backend:
+      type: azurerm
+      config: {resource_group_name: rg-forge-state, storage_account_name: stforgetfstate, container_name: tfstate, use_azuread_auth: "true"}
+
+  onprem-vsphere:
+    provider: vsphere
+    bastion: bastion-dc1.internal.corp
+    module:
+      datacenter: DC1
+      cluster: Cluster-Eng
+      datastore: vsanDatastore
+      folder: Forge/VMs
+      quarantine_network: pg-forge-quarantine   # port group: SecOps jump host only
+      access_network: pg-forge-access
+      domain: internal.corp
+    backend:
+      # S3-compatible on-prem store (e.g. MinIO). Set AWS_ENDPOINT_URL_S3 for the
+      # worker process; nested backend options can't be passed as key=value.
+      type: s3
+      config: {bucket: forge-tofu-state, region: us-east-1, use_path_style: "true", skip_credentials_validation: "true", skip_region_validation: "true", skip_requesting_account_id: "true", use_lockfile: "true"}
+
+falcon:
+  baseUrl: https://api.eu-1.crowdstrike.com
+
+siem:
+  type: splunk            # or elastic
+  url: https://splunk.internal.corp:8089
+  index: linux_hosts
+
+vault:
+  addr: https://vault.internal.corp:8200
+  mount: ssh-client-signer
+  role: forge-user

@@ -1,0 +1,40 @@
+---
+# CIS L1 audit rules come from the ComplianceAsCode remediation. This role adds
+# Forge's tamper-detection rules and ships audit events to syslog (local6),
+# which forge_siem_forwarder sends to the SIEM.
+
+- name: Install auditd and plugins
+  ansible.builtin.package:
+    name: "{{ ['auditd', 'audispd-plugins'] if forge_distro_cfg.family == 'debian' else ['audit', 'audispd-plugins'] }}"
+    state: present
+
+- name: Install Forge tamper-detection rules
+  ansible.builtin.copy:
+    src: 99-forge-tamper.rules
+    dest: /etc/audit/rules.d/99-forge-tamper.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Load audit rules
+
+- name: Send audit events to syslog (local6)
+  ansible.builtin.copy:
+    dest: /etc/audit/plugins.d/syslog.conf
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      # Managed by Forge: forward audit events to rsyslog for SIEM delivery.
+      active = yes
+      direction = out
+      path = /sbin/audisp-syslog
+      type = always
+      args = LOG_LOCAL6
+      format = string
+  notify: Restart auditd
+
+- name: Enable auditd
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+    state: started

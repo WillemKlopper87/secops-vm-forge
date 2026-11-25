@@ -1,0 +1,32 @@
+---
+# The owner logs in with short-lived SSH certificates whose only principal is
+# their username (image: TrustedUserCAKeys + AuthorizedPrincipalsFile). No
+# password and no authorized_keys are set.
+
+- name: Create owner account
+  ansible.builtin.user:
+    name: "{{ forge_user }}"
+    shell: /bin/bash
+    create_home: true
+    password: "!"
+    comment: "{{ metadata.owner }} (Forge {{ metadata.requestId }})"
+
+- name: Allow the owner's certificate principal
+  ansible.builtin.copy:
+    dest: "/etc/ssh/auth_principals/{{ forge_user }}"
+    content: "{{ forge_user }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Grant sudo (developer and workstation; server only if allowed)
+  when: forge_role != 'server' or forge_server_owner_sudo | bool
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-forge-owner
+    content: |
+      # Forge {{ metadata.requestId }}: owner has no password (certificate login), so NOPASSWD.
+      {{ forge_user }} ALL=(ALL) NOPASSWD: ALL
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s

@@ -1,0 +1,57 @@
+---
+# Provision-time configuration, run ON the new VM by cloud-init from the
+# signed bundle:
+#   ansible-playbook -i localhost, -c local site.yml -e @/etc/forge/request.json
+# request.json is the resolved manifest, so `metadata`, `spec` and
+# `resolution` are top-level variables. Only ansible.builtin modules are used:
+# the image has ansible-core and no extra collections.
+- name: Forge provision-time configuration
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    forge_role: "{{ spec.role }}"
+    forge_user: "{{ resolution.linuxUser }}"
+    forge_family: "{{ 'debian' if ansible_facts['os_family'] == 'Debian' else 'rhel' }}"
+  pre_tasks:
+    - name: Check the request is complete
+      ansible.builtin.assert:
+        that:
+          - metadata.requestId is match('^req-[a-z0-9-]+$')
+          - forge_role in ['server', 'developer', 'workstation']
+          - forge_user is match('^[a-z][a-z0-9_-]{0,31}$')
+          - resolution.modules is defined
+        fail_msg: /etc/forge/request.json is missing or malformed
+
+  tasks:
+    - name: Create the owner's account
+      ansible.builtin.include_role:
+        name: forge_owner_account
+
+    - name: Lock cloud default admin accounts
+      ansible.builtin.include_role:
+        name: forge_cloud_admin_lockdown
+
+    - name: Apply the role overlay
+      ansible.builtin.include_role:
+        name: "{{ forge_role }}_overlay"
+
+    - name: Install catalog modules
+      ansible.builtin.include_role:
+        name: "{{ forge_module.ansibleRole }}"
+      vars:
+        forge_module_version: "{{ forge_module.version }}"
+      loop: "{{ resolution.modules }}"
+      loop_control:
+        loop_var: forge_module
+        label: "{{ forge_module.id }} {{ forge_module.version }}"
+
+    - name: Record what was applied
+      ansible.builtin.copy:
+        dest: /etc/forge/provisioned.json
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ {'requestId': metadata.requestId, 'role': forge_role, 'overlay': resolution.overlay ~ '@' ~ resolution.overlayVersion,
+                     'modules': resolution.modules, 'user': forge_user} | to_nice_json }}\n"

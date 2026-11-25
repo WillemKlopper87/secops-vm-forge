@@ -1,0 +1,10 @@
+---
+- name: Workstation restart xrdp
+  ansible.builtin.service:
+    name: xrdp
+    state: restarted
+
+- name: Workstation reload sshd
+  ansible.builtin.service:
+    name: "{{ 'ssh' if forge_family == 'debian' else 'sshd' }}"
+    state: reloaded

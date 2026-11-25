@@ -1,0 +1,61 @@
+---
+# rsyslog -> SIEM over TLS with a disk-assisted queue. rsyslog is already part
+# of both base OSes and is what CIS logging controls expect, so no new agent.
+# Forwarding is active from first boot with placeholder metadata;
+# `forge-agent siem-meta` rewrites /etc/forge/rsyslog-meta.conf during
+# provisioning. forge_seal empties the queue so no build logs ship with the image.
+
+- name: Check SIEM inputs
+  ansible.builtin.assert:
+    that:
+      - siem_host != 'REPLACE'
+      - siem_ca_pem is search('BEGIN CERTIFICATE')
+    fail_msg: Set siem_host in group_vars and SIEM_CA_PEM in the CI environment
+
+- name: Install rsyslog with TLS support
+  ansible.builtin.package:
+    name: [rsyslog, rsyslog-gnutls]
+    state: present
+
+- name: Install SIEM CA certificate
+  ansible.builtin.copy:
+    content: "{{ siem_ca_pem }}"
+    dest: /etc/forge/siem-ca.pem
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rsyslog
+
+- name: Install placeholder metadata template (replaced at provisioning)
+  ansible.builtin.copy:
+    src: rsyslog-meta.conf
+    dest: /etc/forge/rsyslog-meta.conf
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+  notify: Restart rsyslog
+
+# osquery result lines can be long; must precede input module loading.
+- name: Raise rsyslog maximum message size
+  ansible.builtin.lineinfile:
+    path: /etc/rsyslog.conf
+    line: "$MaxMessageSize 64k"
+    insertbefore: BOF
+  notify: Restart rsyslog
+
+- name: Install SIEM forwarding config
+  ansible.builtin.template:
+    src: 90-forge-siem.conf.j2
+    dest: /etc/rsyslog.d/90-forge-siem.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: rsyslogd -N1 -f %s
+  notify: Restart rsyslog
+
+- name: Enable rsyslog
+  ansible.builtin.systemd_service:
+    name: rsyslog
+    enabled: true
+    state: started

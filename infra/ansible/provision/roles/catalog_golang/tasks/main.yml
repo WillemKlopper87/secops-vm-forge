@@ -1,0 +1,49 @@
+---
+# Go toolchain from the official tarball, checksum-pinned, versioned path.
+- name: Load pins
+  ansible.builtin.set_fact:
+    go_pin: "{{ forge_catalog_pins['golang-123'] }}"
+    go_root: "/usr/local/go-{{ forge_catalog_pins['golang-123'].version }}"
+
+- name: Check pin
+  ansible.builtin.assert:
+    that:
+      - go_pin.version == forge_module_version
+      - go_pin.sha256 | length == 64
+    fail_msg: Set forge_catalog_pins['golang-123'].sha256 (https://go.dev/dl/?mode=json) before publishing the bundle
+
+- name: Download Go
+  ansible.builtin.get_url:
+    url: "{{ forge_download_base.golang }}/go{{ go_pin.version }}.linux-amd64.tar.gz"
+    dest: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+    checksum: "sha256:{{ go_pin.sha256 }}"
+    mode: "0600"
+
+- name: Create Go root
+  ansible.builtin.file:
+    path: "{{ go_root }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Unpack Go
+  ansible.builtin.unarchive:
+    src: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+    dest: "{{ go_root }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "{{ go_root }}/go/bin/go"
+
+- name: Put go and gofmt on PATH
+  ansible.builtin.file:
+    src: "{{ go_root }}/go/bin/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop: [go, gofmt]
+
+- name: Remove download
+  ansible.builtin.file:
+    path: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+    state: absent

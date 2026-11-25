@@ -1,0 +1,158 @@
+# Approved catalog. Changes go through PR review (DevOps + Security).
+version: v2026.11.4
+
+leaseDays: [90, 180, 365]
+
+distros:
+  - id: ubuntu-24.04
+    name: Ubuntu 24.04 LTS
+    family: debian
+    mac: apparmor
+    # Pinned upstream ComplianceAsCode release, installed by the image build
+    # (Ubuntu's own ssg packages lag behind). See infra/ansible/group_vars/all.yml.
+    ssgDatastream: /usr/share/forge/ssg/ssg-ubuntu2404-ds.xml
+    minEvaluatedRules: 150
+    oscapProfiles:
+      server: xccdf_org.ssgproject.content_profile_cis_level1_server
+      workstation: xccdf_org.ssgproject.content_profile_cis_level1_workstation
+  - id: rocky-9
+    name: Rocky Linux 9
+    family: rhel
+    mac: selinux
+    # Rocky's scap-security-guide package. VERIFY in Phase 1: RHEL content run
+    # on Rocky marks most rules notapplicable (CPE mismatch); the
+    # minEvaluatedRules floor makes that fail loudly instead of "passing".
+    ssgDatastream: /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
+    minEvaluatedRules: 150
+    oscapProfiles:
+      server: xccdf_org.ssgproject.content_profile_cis_server_l1
+      workstation: xccdf_org.ssgproject.content_profile_cis_workstation_l1
+
+# Image-level Exceptions Register: deselected for every role on the listed
+# distros. Each entry needs a justification, an approver and a review date.
+# `forge-imagereg tailor -datastream ...` fails CI if a rule ID does not exist
+# in the pinned datastream, so typos and upstream renames can't slip through.
+imageExceptions:
+  - id: EXC-IMG-001
+    description: Bootloader (GRUB) password
+    justification: Headless cloud VMs have no interactive console boot path; console access is controlled by cloud IAM.
+    ruleIds: [xccdf_org.ssgproject.content_rule_grub2_password]
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-05-31"
+  - id: EXC-IMG-002
+    description: sshd AllowUsers/AllowGroups
+    justification: SSH access is governed by short-lived SSH CA certificates with per-host principals, which is stricter than static user lists.
+    ruleIds: [xccdf_org.ssgproject.content_rule_sshd_limit_user_access]
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-05-31"
+
+targets:
+  - id: aws-eu-west-1
+    name: AWS eu-west-1 (Private Dev VPC)
+    provider: aws
+    tofuModule: aws-vm
+  - id: azure-za-north
+    name: Azure South Africa North (Engineering VNet)
+    provider: azure
+    tofuModule: azure-vm
+  - id: onprem-vsphere
+    name: On-premises vSphere cluster
+    provider: vsphere
+    tofuModule: vsphere-vm
+
+computeProfiles:
+  - id: standard
+    vcpu: 2
+    memoryGB: 8
+    sizes: { aws: t3.large, azure: Standard_D2s_v5, vsphere: "2x8" }
+  - id: engineering
+    vcpu: 4
+    memoryGB: 16
+    sizes: { aws: m6i.xlarge, azure: Standard_D4s_v5, vsphere: "4x16" }
+  - id: heavy
+    vcpu: 8
+    memoryGB: 32
+    sizes: { aws: m6i.2xlarge, azure: Standard_D8s_v5, vsphere: "8x32" }
+
+roles:
+  - id: server
+    name: Server
+    hostnamePrefix: srv-
+    overlay: server_overlay
+    overlayVersion: v1
+    oscapBase: server
+    standingExceptions: []
+  - id: developer
+    name: Developer
+    hostnamePrefix: dev-
+    overlay: developer_overlay
+    overlayVersion: v1
+    oscapBase: server
+    # Pre-approved in the Exceptions Register for this overlay version.
+    # ruleIds list the OpenSCAP rules allowed to fail because of the exception.
+    standingExceptions:
+      - id: EXC-DEV-001
+        description: net.ipv4.ip_forward=1 for Docker/Podman networking
+        ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward]
+      - id: EXC-DEV-002
+        description: SSH AllowTcpForwarding=yes for Remote-SSH IDEs
+        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_tcp_forwarding]
+      - id: EXC-DEV-003
+        description: /tmp exec allowed for build toolchains (execve in /tmp audited)
+        ruleIds: [xccdf_org.ssgproject.content_rule_mount_option_tmp_noexec]
+  - id: workstation
+    name: Workstation
+    hostnamePrefix: wks-
+    overlay: workstation_overlay
+    overlayVersion: v1
+    oscapBase: workstation
+    # XFCE desktop over xrdp bound to 127.0.0.1, reached through the SSH
+    # certificate tunnel: no new listening port on the network.
+    standingExceptions:
+      - id: EXC-WKS-001
+        description: SSH AllowTcpForwarding=local (RDP tunnel to 127.0.0.1:3389; remote forwards stay off)
+        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_tcp_forwarding]
+
+modules:
+  - id: docker-ce
+    name: Docker Engine + Compose
+    ansibleRole: catalog_docker_ce
+    version: "27.3.1"
+    allowedRoles: [developer, workstation]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: python-312
+    name: Python 3.12 + uv
+    ansibleRole: catalog_python_toolchain
+    version: "3.12.7"
+    allowedRoles: [developer, workstation, server]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: nodejs-22
+    name: Node.js 22 LTS
+    ansibleRole: catalog_nodejs_lts
+    version: "22.11.0"
+    allowedRoles: [developer, workstation]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: postgres-16-client
+    name: PostgreSQL 16 Client & Tools
+    ansibleRole: catalog_pg_client
+    version: "16.4"
+    allowedRoles: [developer, workstation, server]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: golang-123
+    name: Go 1.23 Toolchain
+    ansibleRole: catalog_golang
+    version: "1.23.3"
+    allowedRoles: [developer, workstation]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: k8s-cli
+    name: Kubernetes CLI (kubectl + helm)
+    ansibleRole: catalog_k8s_cli
+    version: "1.31.2"
+    allowedRoles: [developer, workstation, server]
+    supportedDistros: [ubuntu-24.04, rocky-9]
+  - id: vscode-server
+    name: VS Code Server
+    ansibleRole: catalog_vscode_server
+    version: "1.95.2"
+    allowedRoles: [developer]
+    supportedDistros: [ubuntu-24.04, rocky-9]

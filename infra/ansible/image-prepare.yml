@@ -1,0 +1,16 @@
+---
+# Step 1 of the golden image build: base packages, firewall (keeping SSH open
+# for Packer), and the SCAP content. Fetches the datastream back to the runner
+# so forge-imagereg can verify catalog rule IDs against the exact content.
+- name: Prepare base image
+  hosts: all
+  become: true
+  pre_tasks:
+    - name: Check that a supported distro was requested
+      ansible.builtin.assert:
+        that: forge_distro in forge_distros
+        fail_msg: "forge_distro must be one of {{ forge_distros.keys() | list }}"
+  roles:
+    - forge_base
+    - forge_firewall
+    - forge_ssg

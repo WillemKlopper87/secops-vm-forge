@@ -1,0 +1,5 @@
+---
+# Step 3: apply the generated remediation. forge_cis_playbook is passed as an
+# extra var by Packer (extra vars are available when imports are resolved).
+- name: Apply ComplianceAsCode CIS L1 remediation
+  ansible.builtin.import_playbook: "{{ forge_cis_playbook }}"

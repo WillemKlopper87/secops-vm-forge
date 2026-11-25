@@ -1,0 +1,99 @@
+---
+# Docker Engine from Docker's repository, pinned. The signing key is
+# downloaded and its fingerprint checked before the repository is trusted.
+- name: Load pins
+  ansible.builtin.set_fact:
+    docker_pin: "{{ forge_catalog_pins['docker-ce'] }}"
+    docker_key: "{{ '/etc/apt/keyrings/docker.asc' if forge_family == 'debian' else '/etc/pki/rpm-gpg/docker.asc' }}"
+
+- name: Check requested version matches the pin
+  ansible.builtin.assert:
+    that: docker_pin.version == forge_module_version
+    fail_msg: "Bundle pins docker {{ docker_pin.version }} but the request wants {{ forge_module_version }}"
+
+- name: Download Docker signing key
+  ansible.builtin.get_url:
+    url: "{{ forge_download_base['docker_deb' if forge_family == 'debian' else 'docker_rpm'] }}/gpg"
+    dest: "{{ docker_key }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read signing key fingerprint
+  ansible.builtin.shell: |
+    set -o pipefail
+    gpg --show-keys --with-colons {{ docker_key | quote }} | awk -F: '$1 == "fpr" {print $10; exit}'
+  args:
+    executable: /bin/bash
+  register: docker_fpr
+  changed_when: false
+
+- name: Check signing key fingerprint
+  ansible.builtin.assert:
+    that: docker_fpr.stdout | trim | upper == docker_pin.gpg_fingerprint | upper
+    fail_msg: "Docker signing key fingerprint {{ docker_fpr.stdout }} does not match the pinned value; refusing the repository"
+
+- name: Install Docker (Debian family)
+  when: forge_family == 'debian'
+  block:
+    - name: Add Docker repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/docker.sources
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: {{ forge_download_base.docker_deb }}
+          Suites: {{ ansible_facts['distribution_release'] }}
+          Components: stable
+          Architectures: amd64
+          Signed-By: {{ docker_key }}
+    - name: Install Docker packages
+      ansible.builtin.apt:
+        name:
+          - "docker-ce={{ docker_pin.deb_version }}"
+          - "docker-ce-cli={{ docker_pin.deb_version }}"
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        update_cache: true
+        lock_timeout: 600
+
+- name: Install Docker (RHEL family)
+  when: forge_family == 'rhel'
+  block:
+    - name: Import Docker signing key into RPM
+      ansible.builtin.rpm_key:
+        key: "{{ docker_key }}"
+        fingerprint: "{{ docker_pin.gpg_fingerprint }}"
+    - name: Add Docker repository
+      ansible.builtin.yum_repository:
+        name: docker-ce-stable
+        description: Docker CE Stable
+        baseurl: "{{ forge_download_base.docker_rpm }}/9/x86_64/stable"
+        gpgcheck: true
+        gpgkey: "file://{{ docker_key }}"
+    - name: Install Docker packages
+      ansible.builtin.dnf:
+        name:
+          - "docker-ce-{{ docker_pin.rpm_version }}"
+          - "docker-ce-cli-{{ docker_pin.rpm_version }}"
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+- name: Start Docker
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+
+# Membership of the docker group is root-equivalent; developers already
+# have sudo, so this adds convenience, not privilege.
+- name: Let the owner use Docker
+  ansible.builtin.user:
+    name: "{{ forge_user }}"
+    groups: docker
+    append: true

@@ -1,0 +1,125 @@
+{{define "content"}}
+{{$f := .Data}}
+<form method="post" action="/requests" id="request-form" class="split" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <div class="col-form">
+    {{if $f.Message}}<div class="alert" role="alert">{{$f.Message}}</div>{{end}}
+
+    <section class="card">
+      <h2><span class="step">1</span> Identity &amp; hardened base image</h2>
+      <label for="hostname">Hostname</label>
+      <input id="hostname" name="hostname" class="mono" value="{{$f.Spec.Hostname}}" placeholder="dev-ml-sandbox-01"
+             autocomplete="off" spellcheck="false" required aria-describedby="hostname-hint">
+      <p id="hostname-hint" class="hint">Lowercase letters, digits and hyphens. Must start with the role prefix shown below.</p>
+      {{with $f.FieldError "spec.hostname"}}<p class="field-error">{{.}}</p>{{end}}
+
+      <fieldset>
+        <legend>Distribution (CIS Level 1 golden image)</legend>
+        <div class="cards">
+        {{range $f.Catalog.Distros}}
+          <label class="choice">
+            <input type="radio" name="distro" value="{{.ID}}" {{if eq .ID $f.Spec.Distro}}checked{{end}}>
+            <span><strong>{{.Name}}</strong><small>{{.Family}} · {{.MAC}}</small></span>
+          </label>
+        {{end}}
+        </div>
+      </fieldset>
+
+      <div class="row3">
+        <div>
+          <label for="target">Hosting target</label>
+          <select id="target" name="target">
+            {{range $f.Catalog.Targets}}<option value="{{.ID}}" {{if eq .ID $f.Spec.Target}}selected{{end}}>{{.Name}}</option>{{end}}
+          </select>
+        </div>
+        <div>
+          <label for="computeProfile">Compute profile</label>
+          <select id="computeProfile" name="computeProfile">
+            {{range $f.Catalog.ComputeProfiles}}<option value="{{.ID}}" {{if eq .ID $f.Spec.ComputeProfile}}selected{{end}}>{{.VCPU}} vCPU / {{.MemoryGB}} GB ({{.ID}})</option>{{end}}
+          </select>
+        </div>
+        <div>
+          <label for="leaseDays">Lease</label>
+          <select id="leaseDays" name="leaseDays">
+            {{range $f.Catalog.LeaseDays}}<option value="{{.}}" {{if eq . $f.Spec.LeaseDays}}selected{{end}}>{{.}} days</option>{{end}}
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Workload role &amp; CIS overlay</h2>
+      <div class="cards">
+      {{range $f.Catalog.Roles}}
+        <label class="choice {{if .Disabled}}disabled{{end}}">
+          <input type="radio" name="role" value="{{.ID}}" data-prefix="{{.HostnamePrefix}}"
+                 {{if eq .ID $f.Spec.Role}}checked{{end}} {{if .Disabled}}disabled{{end}}>
+          <span><strong>{{.Name}}</strong>
+            <small>{{if .Disabled}}{{.Disabled}}{{else}}prefix <code>{{.HostnamePrefix}}</code> · {{len .StandingExceptions}} documented exception(s){{end}}</small>
+          </span>
+        </label>
+      {{end}}
+      </div>
+      {{range $f.Catalog.Roles}}{{if .StandingExceptions}}
+      <details class="exceptions" data-role="{{.ID}}">
+        <summary>{{.Name}} exceptions (pre-approved in the Exceptions Register)</summary>
+        <ul>{{range .StandingExceptions}}<li><code>{{.ID}}</code> {{.Description}}</li>{{end}}</ul>
+      </details>
+      {{end}}{{end}}
+      <div class="row2">
+        <div>
+          <label for="ticketRef">Change ticket <span class="muted">(required for servers)</span></label>
+          <input id="ticketRef" name="ticketRef" value="{{$f.Spec.TicketRef}}">
+          {{with $f.FieldError "spec.ticketRef"}}<p class="field-error">{{.}}</p>{{end}}
+        </div>
+        <div>
+          <label for="costCenter">Cost center</label>
+          <input id="costCenter" name="costCenter" value="{{$f.Spec.CostCenter}}">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">3</span> Approved software catalog</h2>
+      <div class="cards">
+      {{range $f.Catalog.Modules}}
+        <label class="choice module" data-roles="{{join .AllowedRoles " "}}" data-distros="{{join .SupportedDistros " "}}">
+          <input type="checkbox" name="module" value="{{.ID}}" {{if $f.Checked .ID}}checked{{end}}>
+          <span><strong>{{.Name}}</strong><small class="mono">{{.AnsibleRole}} · {{.Version}}</small></span>
+        </label>
+      {{end}}
+      </div>
+      {{with $f.FieldError "spec.modules"}}<p class="field-error">{{.}}</p>{{end}}
+      <p class="hint">Need something else? Ask the catalog maintainers; new modules are reviewed before they appear here.</p>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">4</span> Access</h2>
+      <label for="sshPublicKey">SSH public key <span class="muted">(optional; or use <code>forgectl ssh</code> later)</span></label>
+      <textarea id="sshPublicKey" name="sshPublicKey" rows="2" class="mono" spellcheck="false" placeholder="ssh-ed25519 AAAA… you@laptop">{{$f.Spec.SSHPublicKey}}</textarea>
+      {{with $f.FieldError "spec.sshPublicKey"}}<p class="field-error">{{.}}</p>{{end}}
+    </section>
+
+    <section class="card locked">
+      <h2>Mandatory security telemetry <span class="badge ok">enforced</span></h2>
+      <ul class="plain">
+        <li><strong>CrowdStrike Falcon</strong> — sealed without an AID; registers a unique AID at first boot with role/owner/request tags.</li>
+        <li><strong>SIEM forwarding &amp; auditd</strong> — TLS with disk queue; tamper rules; proven end to end with a nonce before handover.</li>
+      </ul>
+    </section>
+  </div>
+
+  <aside class="col-preview">
+    <section class="card sticky">
+      <div class="card-head">
+        <h2>Resolved manifest</h2>
+        <span id="preview-tier" class="tier">—</span>
+      </div>
+      <ul id="preview-errors" class="errors" aria-live="polite"></ul>
+      <pre id="preview-yaml" class="yaml" aria-label="Resolved manifest preview">Fill in the form to see the exact manifest that will run.</pre>
+      <p class="hint">Requester: <strong>{{.User.Email}}</strong> · team <strong>{{or .User.Team "—"}}</strong></p>
+      <button type="submit" class="button primary wide">Submit provisioning request</button>
+    </section>
+  </aside>
+</form>
+{{end}}

@@ -1,0 +1,8 @@
+---
+profile: production
+exclude_paths:
+  - ../../build/
+  # Imports a playbook generated at build time; the path doesn't exist in the repo.
+  - image-cis-apply.yml
+skip_list:
+  - var-naming[no-role-prefix]  # shared forge_* vars live in group_vars by design

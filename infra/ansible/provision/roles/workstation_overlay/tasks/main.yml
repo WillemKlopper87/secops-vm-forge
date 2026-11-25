@@ -1,0 +1,178 @@
+---
+# Workstation: XFCE desktop over xrdp, listening on 127.0.0.1 only and
+# reached through the SSH certificate tunnel:
+#   ssh -L 3389:127.0.0.1:3389 <user>@<host> forge-rdp-password
+#   then RDP to localhost:3389
+# Exactly one documented exception: EXC-WKS-001 (AllowTcpForwarding local).
+
+- name: Install XFCE and xrdp (Debian family)
+  when: forge_family == 'debian'
+  ansible.builtin.apt:
+    name: [xfce4, xfce4-terminal, xfce4-screensaver, dbus-x11, xrdp, xorgxrdp]
+    install_recommends: false
+    update_cache: true
+    lock_timeout: 600
+
+- name: Install XFCE and xrdp (RHEL family, from EPEL)
+  when: forge_family == 'rhel'
+  block:
+    - name: Enable EPEL
+      ansible.builtin.dnf:
+        name: epel-release
+        state: present
+    - name: Install packages
+      ansible.builtin.dnf:
+        name: ["@Xfce", xfce4-screensaver, xrdp, xorgxrdp] # VERIFY group name on Rocky 9 EPEL
+        state: present
+
+# CIS Workstation L1 for the desktop bits the server-hardened image lacks.
+# OpenSCAP's own (bash) fixes: the host has no extra Ansible collections.
+- name: Apply CIS Workstation L1 remediation
+  ansible.builtin.command:
+    argv:
+      - oscap
+      - xccdf
+      - eval
+      - --remediate
+      - --profile
+      - "{{ resolution.oscapProfile }}"
+      - --tailoring-file
+      - "{{ resolution.oscapTailoring }}"
+      - --results
+      - /var/lib/forge/workstation-remediation.xml
+      - "{{ resolution.ssgDatastream }}"
+  register: wks_remediate
+  changed_when: true
+  failed_when: wks_remediate.rc not in [0, 2]
+
+# ---- xrdp: loopback only, TLS, owner only, idle limits --------------------------
+
+- name: RDP login group (owner only)
+  ansible.builtin.group:
+    name: forge-rdp
+    system: true
+
+- name: Owner may use RDP
+  ansible.builtin.user:
+    name: "{{ forge_user }}"
+    groups: forge-rdp
+    append: true
+
+- name: Let xrdp read the TLS key (Debian snakeoil cert)
+  when: forge_family == 'debian'
+  ansible.builtin.user:
+    name: xrdp
+    groups: ssl-cert
+    append: true
+  notify: Workstation restart xrdp
+
+- name: Configure xrdp listener and TLS
+  ansible.builtin.lineinfile:
+    path: /etc/xrdp/xrdp.ini
+    regexp: "{{ item.re }}"
+    line: "{{ item.line }}"
+  loop:
+    - { re: '^port=(3389|tcp://.*)$', line: "port=tcp://127.0.0.1:3389" }
+    - { re: '^security_layer=', line: "security_layer=tls" }
+    - { re: '^crypt_level=', line: "crypt_level=high" }
+    - { re: '^ssl_protocols=', line: "ssl_protocols=TLSv1.2, TLSv1.3" }
+  notify: Workstation restart xrdp
+
+- name: Configure xrdp sessions and access
+  ansible.builtin.lineinfile:
+    path: /etc/xrdp/sesman.ini
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop:
+    - { key: AllowRootLogin, value: "false" }
+    - { key: AlwaysGroupCheck, value: "true" }
+    - { key: TerminalServerUsers, value: forge-rdp }
+    - { key: IdleTimeLimit, value: "900" }          # disconnect idle sessions after 15 minutes
+    - { key: DisconnectedTimeLimit, value: "3600" }
+    - { key: KillDisconnected, value: "true" }
+  notify: Workstation restart xrdp
+
+- name: Start XFCE for the owner's RDP session
+  ansible.builtin.copy:
+    dest: "/home/{{ forge_user }}/{{ item }}"
+    content: "xfce4-session\n"
+    owner: "{{ forge_user }}"
+    group: "{{ forge_user }}"
+    mode: "0644"
+  loop: [.xsession, .Xclients]
+
+- name: Enable xrdp
+  ansible.builtin.service:
+    name: xrdp
+    enabled: true
+    state: started
+
+- name: One-time RDP password helper
+  ansible.builtin.copy:
+    src: forge-rdp-password
+    dest: /usr/local/bin/forge-rdp-password
+    owner: root
+    group: root
+    mode: "0755"
+
+# ---- EXC-WKS-001: SSH local forwarding only (the RDP tunnel) --------------------
+
+- name: EXC-WKS-001 allow local SSH forwarding only
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-00-forge-workstation.conf
+    content: |
+      # Forge EXC-WKS-001 (workstation_overlay v1): RDP tunnel to 127.0.0.1:3389. Remote forwards stay off.
+      AllowTcpForwarding local
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Workstation reload sshd
+
+- name: Check sshd configuration
+  ansible.builtin.command: sshd -t
+  changed_when: false
+
+- name: Block USB mass storage
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/forge-usb-storage.conf
+    content: |
+      install usb-storage /bin/false
+      blacklist usb-storage
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Apply pending changes before verifying
+  ansible.builtin.meta: flush_handlers
+
+# ---- verify effective state -----------------------------------------------------
+
+- name: Read effective state
+  ansible.builtin.shell: |
+    set -o pipefail
+    echo "ssh=$(sshd -T | awk '$1 == "allowtcpforwarding" {print $2}')"
+    echo "xrdp=$(systemctl is-active xrdp)"
+    ss -Hltn 'sport = :3389' | awk '{print "listen=" $4}'
+    echo "idle=$(awk -F= '$1 == "IdleTimeLimit" {print $2}' /etc/xrdp/sesman.ini)"
+  args:
+    executable: /bin/bash
+  register: wks_state
+  changed_when: false
+
+- name: Assert the desktop is only reachable through the tunnel
+  ansible.builtin.assert:
+    that:
+      - "'ssh=local' in wks_state.stdout_lines"
+      - "'xrdp=active' in wks_state.stdout_lines"
+      - "'idle=900' in wks_state.stdout_lines"
+      - wks_state.stdout_lines | select('match', '^listen=') | list | length > 0
+      - wks_state.stdout_lines | select('match', '^listen=') | reject('match', '^listen=127\\.0\\.0\\.1:3389$') | list | length == 0
+    fail_msg: "Workstation desktop not locked down: {{ wks_state.stdout_lines }}"
+
+- name: Record overlay
+  ansible.builtin.copy:
+    dest: /etc/forge/overlay
+    content: "workstation_overlay v1 (EXC-WKS-001)\n"
+    owner: root
+    group: root
+    mode: "0644"

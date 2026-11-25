@@ -1,0 +1,9 @@
+---
+# Step 5: OpenSCAP scan with the tailored profile. Results are fetched to the
+# runner; Packer then runs `forge-imagereg gate`, which fails the build (and
+# so prevents the AMI) if any rule fails or too few rules were evaluated.
+- name: Scan image
+  hosts: all
+  become: true
+  roles:
+    - forge_scan

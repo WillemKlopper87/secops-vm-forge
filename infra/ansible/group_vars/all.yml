@@ -1,0 +1,83 @@
+---
+# Golden image build settings. Values marked REPLACE must be set (pinned
+# version + SHA-256) before the first build; roles assert on them.
+
+# Set by Packer per source: ubuntu-24.04 | rocky-9
+forge_distro: ""
+forge_image_version: "dev"
+forge_build_user: ""                    # SSH user of the source image (ubuntu / rocky / packer)
+forge_provider: aws                     # aws | azure | vsphere (set by Packer per source)
+forge_build_name: ""                    # Packer source name, e.g. azure-rocky-9
+
+# Where generated artifacts are fetched to on the build runner.
+forge_build_dir: "{{ playbook_dir }}/../../build/{{ forge_build_name or forge_distro }}"
+
+# SSH must stay reachable from the Packer runner while the firewall and CIS
+# remediation are applied. Packer passes the build subnet / runner CIDRs.
+forge_ssh_allowed_cidrs: ["10.0.0.0/8"]
+
+# Must match catalog/catalog.yaml (checked by infra/infra_test.go).
+forge_distros:
+  ubuntu-24.04:
+    family: debian
+    ssg_source: upstream
+    ssg_datastream: /usr/share/forge/ssg/ssg-ubuntu2404-ds.xml
+    ssg_ds_name: ssg-ubuntu2404-ds.xml
+  rocky-9:
+    family: rhel
+    ssg_source: distro
+    ssg_datastream: /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
+    ssg_ds_name: ssg-rl9-ds.xml
+
+forge_distro_cfg: "{{ forge_distros[forge_distro] }}"
+
+# Image base profile. Images are hardened to the server baseline; the
+# workstation overlay (Phase 4) layers desktop changes at provision time.
+forge_image_oscap_base: server
+forge_oscap_profile: "xccdf_forge_profile_{{ forge_image_oscap_base }}"
+forge_oscap_tailoring: "/usr/share/forge/oscap/{{ forge_distro }}-{{ forge_image_oscap_base }}.xml"
+
+# ComplianceAsCode upstream release (Ubuntu). Mirror it internally and point
+# forge_ssg_url there; the build VM should not need GitHub egress.
+forge_ssg_version: "REPLACE"            # e.g. 0.1.79; must contain ubuntu2404 content
+forge_ssg_url: "https://github.com/ComplianceAsCode/content/releases/download/v{{ forge_ssg_version }}/scap-security-guide-{{ forge_ssg_version }}.zip"
+forge_ssg_sha256: "REPLACE"
+
+# CrowdStrike Falcon sensor, from your internal artifact store (download it
+# once from the Falcon console / sensor-download API and pin its SHA-256).
+falcon_sensor_url:
+  debian: "REPLACE"                     # .../falcon-sensor_<ver>_amd64.deb
+  rhel: "REPLACE"                       # .../falcon-sensor-<ver>.el9.x86_64.rpm
+falcon_sensor_sha256:
+  debian: "REPLACE"
+  rhel: "REPLACE"
+# Secrets come from the CI environment, never from this file.
+falcon_cid: "{{ lookup('ansible.builtin.env', 'FALCON_CID') }}"
+falcon_provisioning_token: "{{ lookup('ansible.builtin.env', 'FALCON_PROVISIONING_TOKEN', default='') }}"
+falcon_download_headers: {}             # e.g. {Authorization: "Bearer ..."} via env lookup
+
+# osquery, pinned.
+osquery_url:
+  debian: "REPLACE"                     # https://pkg.osquery.io/deb/osquery_<ver>-1.linux_amd64.deb
+  rhel: "REPLACE"                       # https://pkg.osquery.io/rpm/osquery-<ver>-1.linux.x86_64.rpm
+osquery_sha256:
+  debian: "REPLACE"
+  rhel: "REPLACE"
+
+# SIEM syslog-over-TLS receiver.
+siem_host: "REPLACE"                    # e.g. syslog-ingest.siem.internal
+siem_port: 6514
+siem_tls_peer_name: "{{ siem_host }}"   # name expected in the receiver's certificate
+siem_ca_pem: "{{ lookup('ansible.builtin.env', 'SIEM_CA_PEM') }}"
+siem_queue_max_disk: "1g"
+
+# forge-agent (built by `make build`) and the Ed25519 key that verifies
+# provisioning bundles (public key, base64).
+forge_agent_binary: "{{ playbook_dir }}/../../bin/linux-amd64/forge-agent"
+forge_bundle_pubkey: "REPLACE"
+# Vault SSH user CA public key (vault read -field=public_key ssh-client-signer/config/ca).
+forge_ssh_user_ca_pubkey: "REPLACE"
+
+# Automatic security updates for long-lived VMs. Reboots are left to the
+# maintenance policy (proposal discussion point 4).
+forge_auto_security_updates: true

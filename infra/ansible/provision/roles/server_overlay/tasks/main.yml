@@ -1,0 +1,40 @@
+---
+# Server: strict CIS L1, no documented exceptions. Assert the baseline holds
+# and keep developer tooling off the host.
+
+- name: Remove developer tooling if present
+  ansible.builtin.package:
+    name: [gcc, make, docker-ce, podman]
+    state: absent
+
+- name: Read IPv4 forwarding
+  ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+  register: server_ip_forward
+  changed_when: false
+
+- name: Assert IPv4 forwarding is off
+  ansible.builtin.assert:
+    that: server_ip_forward.stdout | trim == '0'
+    fail_msg: net.ipv4.ip_forward must be 0 on servers (no exception in the register)
+
+- name: Read effective sshd TCP forwarding
+  ansible.builtin.shell: |
+    set -o pipefail
+    sshd -T | awk '$1 == "allowtcpforwarding" {print $2}'
+  args:
+    executable: /bin/bash
+  register: server_sshd_fwd
+  changed_when: false
+
+- name: Assert SSH TCP forwarding is off
+  ansible.builtin.assert:
+    that: server_sshd_fwd.stdout | trim == 'no'
+    fail_msg: AllowTcpForwarding must be no on servers
+
+- name: Record overlay
+  ansible.builtin.copy:
+    dest: /etc/forge/overlay
+    content: "server_overlay v1\n"
+    owner: root
+    group: root
+    mode: "0644"

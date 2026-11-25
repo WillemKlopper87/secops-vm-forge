@@ -1,0 +1,42 @@
+---
+# forge-agent: the only Forge code on hosts (bundle pull + signature check,
+# software baseline, SIEM metadata, callback). Built by `make build`.
+
+- name: Check forge-agent inputs
+  ansible.builtin.assert:
+    that:
+      - forge_bundle_pubkey != 'REPLACE'
+      - forge_bundle_pubkey | b64decode | length == 32
+    fail_msg: forge_bundle_pubkey must be a base64 Ed25519 public key (32 bytes)
+
+- name: Check the agent binary exists on the runner
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ forge_agent_binary }}"
+  register: forge_agent_local
+  failed_when: not forge_agent_local.stat.exists
+
+- name: Install forge-agent
+  ansible.builtin.copy:
+    src: "{{ forge_agent_binary }}"
+    dest: /usr/local/sbin/forge-agent
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install bundle verification key
+  ansible.builtin.copy:
+    content: "{{ forge_bundle_pubkey }}\n"
+    dest: /etc/forge/bundle.pub
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Record image metadata
+  ansible.builtin.copy:
+    dest: /etc/forge/image.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ {'distro': forge_distro, 'version': forge_image_version, 'oscapProfile': forge_oscap_profile} | to_nice_json }}\n"

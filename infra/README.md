@@ -1,0 +1,157 @@
+# infra/ — Phase 1 image factory
+
+Declarative "data plane". Packer, Ansible, OpenSCAP and OpenTofu stay in their
+native formats; Go (`forge-imagereg`) glues them together and enforces gates.
+Pilot scope: **AWS, Ubuntu 24.04 + Rocky Linux 9**.
+
+## Build flow
+
+| # | Step | Where | Fails the build when |
+|---|---|---|---|
+| 0 | wait for first-boot cloud-init | `packer/forge.pkr.hcl` | — |
+| 1 | base packages, `/tmp` tmpfs, firewall (SSH kept open), SCAP content | `ansible/image-prepare.yml` | content download checksum mismatch |
+| 2 | verify catalog rule/profile IDs against **this** datastream | `forge-imagereg tailor -datastream` | an exception names a rule that doesn't exist; `infra/oscap` is stale |
+| 3 | generate CIS remediation from the tailored profile | `ansible/image-cis-generate.yml` | — |
+| 4 | apply it | `ansible/image-cis-apply.yml` | remediation errors |
+| 5 | auditd tamper rules, rsyslog→SIEM (TLS), Falcon (no AID), osquery, forge-agent, auto security updates | `ansible/image-agents.yml` | any pin/secret is unset |
+| 6 | OpenSCAP scan → ARF + HTML | `ansible/image-scan.yml` | oscap errors |
+| 7 | **gate** | `forge-imagereg gate` | any rule fails, or fewer than `minEvaluatedRules` evaluated |
+| 8 | seal: delete Falcon AID, machine-id, host keys, osquery DB, forwarder queue, logs | `ansible/image-seal.yml` | an AID is still set; machine-id not reset |
+| 9 | register | CI `register` job → PR on `catalog/images.yaml` | register re-scores and refuses failing ARFs |
+
+Hardening and scanning use the **same datastream and tailoring file**, so what
+is remediated is exactly what is checked. Image-wide exceptions live in
+`catalog/catalog.yaml` (`imageExceptions`, each with justification, approver
+and review date); `make tailor` regenerates `oscap/*.xml`, and `go test ./infra`
+fails if they're stale.
+
+Evidence kept per build (CI artifact, 400 days): ARF, HTML report, generated
+remediation playbook, gate JSON, Packer manifest.
+
+## Before the first build
+
+1. Fill every `REPLACE` in `ansible/group_vars/all.yml`: ComplianceAsCode
+   version + SHA-256 (mirror it internally), Falcon sensor URLs + SHA-256,
+   osquery URLs + SHA-256, SIEM host, bundle public key.
+2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.
+3. Provide `FALCON_CID` and `SIEM_CA_PEM` (env locally; repo secrets in CI).
+4. Self-hosted runner in the build VPC with label `forge-image-builder`, and an
+   OIDC-assumable IAM role with the Packer amazon-ebs permissions.
+
+## Things to verify on the first run (marked VERIFY in files)
+
+- **Rocky SCAP content.** The catalog points at Rocky's
+  `ssg-rl9-ds.xml`. If that file doesn't exist, or if most rules come back
+  `notapplicable` (RHEL content on Rocky), step 7 fails with "datastream may
+  not match this OS". Options then: Rocky's own package, an upstream
+  ComplianceAsCode build, or AlmaLinux 9 (upstream ships `almalinux9`).
+- **Rule IDs** for the three developer exceptions and two image exceptions.
+  Step 2 checks them against the real datastream and names any that are wrong.
+- Rocky AMI owner ID and root device name in `packer/forge.pkr.hcl`.
+- `falconctl -g --aid` wording on your sensor version (seal asserts no
+  32-hex AID appears in its output).
+- First-pass CIS failures. Expect some. Each one is either fixed in a role or
+  added to `imageExceptions` with a justification — the gate stays strict.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packer/forge.pkr.hcl` | Two `amazon-ebs` sources, 8 ordered steps, encrypted AMI, IMDSv2, 90-day deprecation |
+| `ansible/roles/forge_base` | Full upgrade, openscap-scanner, ansible-core (for provision-time pull), `/tmp` tmpfs |
+| `ansible/roles/forge_firewall` | ufw / firewalld default-deny, SSH from allowed CIDRs only |
+| `ansible/roles/forge_ssg` | Pinned SCAP content, tailoring files, remediation generation |
+| `ansible/roles/forge_auditd` | Tamper-detection audit rules; audit → syslog (local6) |
+| `ansible/roles/forge_siem_forwarder` | rsyslog → SIEM, TLS x509/name, disk-assisted queue, JSON with Forge metadata |
+| `ansible/roles/forge_falcon` | Pinned sensor, CID, enabled-but-stopped (golden-image mode) |
+| `ansible/roles/forge_osquery` | Pinned osquery; packages, runtimes, binaries + hashes, ports, users |
+| `ansible/roles/forge_agent` | `forge-agent` binary, bundle public key, image metadata |
+| `ansible/roles/forge_updates` | unattended-upgrades / dnf-automatic, security only, no auto-reboot |
+| `ansible/roles/forge_scan`, `forge_seal` | Scan + fetch; identity removal with assertions |
+| `oscap/` | Generated tailoring files (do not edit; `make tailor`) |
+| `tofu/modules/aws-vm` | Provision-time VM module (Phase 2) |
+| `infra_test.go` | Consistency checks between these files and the Go code |
+
+Provider-specific runtime operations (`Isolate`/`Release`/`Stop`/`Start`) are
+Phase 2 work in a Go adapter implementing `activities.Provisioner`.
+
+## Targets (Phase 4)
+
+| Target | Image (Packer source) | VM (OpenTofu module) | Quarantine / release | Stop / start |
+|---|---|---|---|---|
+| `aws-eu-west-1` | `amazon-ebs` → AMI | `aws-vm` | security group swap | `power_state` variable |
+| `azure-za-north` | `azure-arm` → Azure Compute Gallery | `azure-vm` | NSG on the NIC | ARM deallocate/start |
+| `onprem-vsphere` | `vsphere-clone` → template | `vsphere-vm` | port group on the NIC | vCenter REST power |
+
+Prerequisites, all VERIFY before the first build:
+
+- **Azure**: gallery image definitions `ubuntu-24.04-cis-l1` and
+  `rocky-9-cis-l1` created with `--security-type TrustedLaunch` (the VM module
+  enables secure boot and vTPM); encryption at host registered on the
+  subscription; the Rocky Marketplace terms accepted for the build
+  subscription (`az vm image terms accept --publisher resf ...`); Rocky
+  publisher/offer/SKU confirmed.
+- **vSphere**: base templates imported from the upstream cloud images (Ubuntu
+  cloud image OVA, Rocky GenericCloud) with cloud-init's VMware datasource
+  (guestinfo); a build port group reachable from the DC runner; quarantine and
+  access port groups; an S3-compatible state store (set `AWS_ENDPOINT_URL_S3`
+  for the worker).
+- **Power adapters**: least-privilege roles, deallocate/start on the Forge
+  resource group (Azure), power on/off on the Forge VM folder (vCenter).
+
+Azure requires an admin key for every VM; its private half ends up in OpenTofu
+state. The bundle's `forge_cloud_admin_lockdown` role removes that key, revokes
+sudo and locks the account at first boot, and asserts nobody but the owner can
+sudo.
+
+## Workstation desktop
+
+```sh
+ssh -L 3389:127.0.0.1:3389 <user>@<workstation> forge-rdp-password   # prints a one-day password
+# then point any RDP client at localhost:3389
+```
+
+xrdp listens on 127.0.0.1 only (asserted at provisioning), so the desktop is
+reachable only through the certificate-authenticated SSH tunnel. Only the
+owner's group may log in; idle sessions disconnect after 15 minutes.
+
+## Adding a catalog module (Phase 5)
+
+```sh
+# 1. In the portal (Catalog page) a maintainer downloads the request spec.
+# 2. With a local model (ollama pull qwen2.5-coder:14b):
+forge-scaffold new -spec terraform-19.forge-spec.yaml -pr
+# 3. Reviewers fill the REPLACE checksums from the publisher, check the
+#    warnings in the draft PR, and let CI run Molecule. To change anything,
+#    edit roles/catalog_<id>/forge-plan.json and run:
+forge-scaffold render -dir infra/ansible/provision/roles/catalog_<id>
+```
+
+The model's output is only ever a plan; the role comes from a fixed template
+(`internal/scaffold/render.go`) that uses `ansible.builtin` modules, checksums
+every download, installs into versioned directories under `/opt`, links into
+`/usr/local/bin`, and verifies the installed version. Molecule
+(`provision/molecule/catalog`) can't test modules that need systemd services
+(such as Docker); review those by hand.
+
+## Provisioning bundle (Phase 2)
+
+`ansible/provision/` runs **on each new VM**: cloud-init downloads the signed
+bundle, `forge-agent pull` verifies it against the key baked into the image,
+then `ansible-playbook -c local site.yml -e @/etc/forge/request.json` applies:
+
+| Role | What |
+|---|---|
+| `forge_owner_account` | Owner's account (no password, no keys), principals file for SSH-CA login, sudo for developers |
+| `server_overlay` | Asserts strict CIS state (forwarding off, no dev tooling) |
+| `developer_overlay` | EXC-DEV-001..003 exactly, then asserts the *effective* state (`sysctl`, `sshd -T`, `findmnt`, `auditctl`) |
+| `workstation_overlay` | Fails on purpose until Phase 4 (the role is also disabled in the catalog) |
+| `catalog_*` (7) | Docker (repo key fingerprint checked), Python 3.12 + uv, Node.js, PostgreSQL client, Go, kubectl + helm, VS Code Server prerequisites |
+
+Rules: `ansible.builtin` modules only (hosts have no extra collections), every
+download checksum-pinned in `provision/group_vars/all.yml`, pins must match the
+catalog. `go test ./infra` enforces all three. The bundle workflow refuses to
+publish while any `REPLACE` remains.
+
+Images now also trust the Vault SSH user CA (`roles/forge_ssh_ca`); set
+`SSH_USER_CA_PUBKEY` for the image factory.

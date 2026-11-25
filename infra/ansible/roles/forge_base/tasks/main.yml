@@ -1,0 +1,95 @@
+---
+- name: Update apt cache and upgrade (Debian family)
+  when: forge_distro_cfg.family == 'debian'
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+    lock_timeout: 600
+  register: forge_base_upgrade
+
+- name: Upgrade all packages (RHEL family)
+  when: forge_distro_cfg.family == 'rhel'
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest  # noqa package-latest -- golden images start fully patched
+    update_cache: true
+
+- name: Install base tooling
+  ansible.builtin.package:
+    name: "{{ forge_base_packages[forge_distro_cfg.family] }}"
+    state: present
+
+- name: Create Forge directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/forge, mode: "0700" }
+    - { path: /usr/share/forge, mode: "0755" }
+    - { path: /usr/share/forge/oscap, mode: "0755" }
+    - { path: /var/lib/forge, mode: "0700" }
+    - { path: /var/lib/forge-build, mode: "0700" }
+
+- name: Install vSphere guest tools and the cloud-init VMware datasource
+  when: forge_provider == 'vsphere'
+  block:
+    - name: Install open-vm-tools
+      ansible.builtin.package:
+        name: open-vm-tools
+        state: present
+    # Provisioning passes user-data through guestinfo (infra/tofu/modules/vsphere-vm).
+    - name: Use the VMware guestinfo datasource
+      ansible.builtin.copy:
+        dest: /etc/cloud/cloud.cfg.d/90-forge-vmware.cfg
+        content: |
+          # Managed by Forge image build.
+          datasource_list: [VMware, None]
+          disable_vmware_customization: true
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Azure guest agent (cloud-init provisions; the agent handles extensions)
+  when: forge_provider == 'azure'
+  ansible.builtin.package:
+    name: "{{ 'walinuxagent' if forge_distro_cfg.family == 'debian' else 'WALinuxAgent' }}"
+    state: present
+
+# CIS: /tmp on its own mount with nodev,nosuid,noexec. A size-capped tmpfs
+# satisfies this on single-volume cloud images. The developer overlay
+# (EXC-DEV-003) relaxes noexec at provision time.
+- name: Mount /tmp as tmpfs with CIS options
+  ansible.posix.mount:
+    path: /tmp
+    src: tmpfs
+    fstype: tmpfs
+    opts: "defaults,rw,nosuid,nodev,noexec,relatime,size=2G,mode=1777"
+    state: mounted
+
+- name: Reboot if the kernel was upgraded
+  when: forge_distro_cfg.family == 'debian'
+  block:
+    - name: Check for reboot-required flag
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: forge_base_reboot_flag
+    - name: Reboot
+      when: forge_base_reboot_flag.stat.exists
+      ansible.builtin.reboot:
+        reboot_timeout: 900
+
+- name: Reboot if needs-restarting says so (RHEL family)
+  when: forge_distro_cfg.family == 'rhel'
+  block:
+    - name: Check needs-restarting
+      ansible.builtin.command: needs-restarting -r
+      register: forge_base_needs_restart
+      changed_when: false
+      failed_when: forge_base_needs_restart.rc not in [0, 1]
+    - name: Reboot
+      when: forge_base_needs_restart.rc == 1
+      ansible.builtin.reboot:
+        reboot_timeout: 900

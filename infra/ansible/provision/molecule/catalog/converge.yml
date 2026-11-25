@@ -1,0 +1,16 @@
+---
+- name: Install one catalog module
+  hosts: all
+  become: true
+  vars_files:
+    - ../../group_vars/all.yml
+  vars:
+    forge_module_id: "{{ lookup('ansible.builtin.env', 'MOLECULE_MODULE_ID') }}"
+    forge_family: "{{ 'debian' if ansible_facts['os_family'] == 'Debian' else 'rhel' }}"
+    forge_role: developer
+    forge_user: root
+    forge_module_version: "{{ forge_catalog_pins[forge_module_id].version }}"
+  tasks:
+    - name: Apply the module role
+      ansible.builtin.include_role:
+        name: "catalog_{{ forge_module_id | replace('-', '_') }}"

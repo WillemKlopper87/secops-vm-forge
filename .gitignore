@@ -1,0 +1,8 @@
+/bin/
+/var/
+/build/
+*.tfstate
+*.tfstate.*
+.terraform/
+.env
+infra/packer/*.pkrvars.hcl
