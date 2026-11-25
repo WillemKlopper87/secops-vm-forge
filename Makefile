@@ -1,5 +1,5 @@
 .PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
-	bundle catalog-check builds run-temporal run-worker run-api demo
+	bundle catalog-check builds vault-ssh-ca run-temporal run-worker run-api demo
 
 BIN := bin
 # Which builds image/image-register run: provider (aws|azure|vsphere) or a
@@ -67,6 +67,11 @@ bundle:
 # Before merging a catalog branch: make catalog-check [BASE=origin/main]
 catalog-check:
 	scripts/catalog-check.sh $(BASE)
+
+# One-time, as a Vault admin (vault login first): SSH user CA, signing role and
+# policy; WRITE=1 also puts the CA public key into the repo config.
+vault-ssh-ca:
+	scripts/vault-ssh-ca.sh
 
 # ---- Local dry-run stack (three terminals). Requires the Temporal CLI. -------
 run-temporal:

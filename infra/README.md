@@ -81,8 +81,8 @@ Packer template.
 ## Before the first build
 
 1. Fill the remaining `REPLACE`s in `ansible/group_vars/all.yml`: Falcon
-   sensor URLs + SHA-256 (from your Falcon console), SIEM host, bundle public
-   key, Vault SSH CA public key. ComplianceAsCode 0.1.82 and osquery 5.24.1
+   sensor URLs + SHA-256 (from your Falcon console), SIEM host, and the Vault
+   SSH CA public key (`WRITE=1 make vault-ssh-ca`). ComplianceAsCode 0.1.82 and osquery 5.24.1
    are pinned already; mirror them internally and repoint the URLs.
 2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.
 3. Provide `FALCON_CID` and `SIEM_CA_PEM` (or `SIEM_CA_PEM_FILE`) in the
@@ -205,5 +205,17 @@ download checksum-pinned in `provision/group_vars/all.yml`, pins must match the
 catalog. `go test ./infra` enforces all three. `make bundle` refuses to
 publish while any `REPLACE` remains.
 
-Images now also trust the Vault SSH user CA (`roles/forge_ssh_ca`); set
-`SSH_USER_CA_PUBKEY` for the image factory.
+Images trust the Vault SSH user CA (`roles/forge_ssh_ca`). Set it up once,
+as a Vault admin:
+
+```sh
+export VAULT_ADDR=https://vault.internal:8200 && vault login -method=oidc
+WRITE=1 make vault-ssh-ca   # mount, CA key (generated in Vault), role, policy; writes the public key
+```
+
+It creates the `ssh-client-signer` mount, an Ed25519 CA whose private key
+never leaves Vault, the `forge-user` role (user certificates only, 8 h, one
+principal) and a `forge-ssh-signer` policy that can only sign with that role.
+Attach the policy to the Forge worker/API Vault identity, commit the changed
+`group_vars/all.yml` and `forge.pkr.hcl`, and rebuild images. Re-running is
+safe; the CA key is never regenerated.

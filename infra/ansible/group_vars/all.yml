@@ -77,7 +77,7 @@ siem_queue_max_disk: "1g"
 # provisioning bundles (public key, base64).
 forge_agent_binary: "{{ playbook_dir }}/../../bin/linux-amd64/forge-agent"
 forge_bundle_pubkey: "rOHcAWt+g/Q0auKaZGonPJFpbKgy3BaeomHWsQzIgxw="  # private half kept offline; signs via make bundle
-# Vault SSH user CA public key (vault read -field=public_key ssh-client-signer/config/ca).
+# Vault SSH user CA public key: run `WRITE=1 make vault-ssh-ca` (scripts/vault-ssh-ca.sh).
 forge_ssh_user_ca_pubkey: "REPLACE"
 
 # Automatic security updates for long-lived VMs. Reboots are left to the

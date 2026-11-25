@@ -63,8 +63,6 @@ jobs:
       VSPHERE_USER: ${{ secrets.VSPHERE_USER }}
       VSPHERE_PASSWORD: ${{ secrets.VSPHERE_PASSWORD }}
       FORGE_DATABASE_URL: ${{ secrets.FORGE_DATABASE_URL }}
-      PKR_VAR_bundle_pubkey: ${{ vars.BUNDLE_PUBKEY }}
-      PKR_VAR_ssh_user_ca_pubkey: ${{ vars.SSH_USER_CA_PUBKEY }}
       PKR_VAR_ssh_allowed_cidrs: ${{ vars.PACKER_SSH_CIDRS }}
       PKR_VAR_region: ${{ vars.AWS_REGION }}
       PKR_VAR_subnet_id: ${{ vars.PACKER_SUBNET_ID }}

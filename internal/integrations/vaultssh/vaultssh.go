@@ -1,12 +1,8 @@
 // Package vaultssh signs user SSH certificates with HashiCorp Vault's SSH
 // secrets engine and implements activities.AccessIssuer.
 //
-// Vault role (example, mount "ssh-client-signer", role "forge-user"):
-//
-//	vault write ssh-client-signer/roles/forge-user \
-//	  key_type=ca allow_user_certificates=true allowed_users="*" \
-//	  allowed_extensions="permit-pty,permit-port-forwarding" \
-//	  default_extensions='{"permit-pty":""}' ttl=8h max_ttl=8h
+// Vault setup (mount "ssh-client-signer", role "forge-user", signing-only
+// policy): run scripts/vault-ssh-ca.sh as a Vault admin.
 //
 // Images trust the CA via TrustedUserCAKeys and map principals with
 // AuthorizedPrincipalsFile; the only principal Forge requests is the owner's
