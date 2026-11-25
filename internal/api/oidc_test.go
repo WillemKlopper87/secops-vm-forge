@@ -277,3 +277,21 @@ func TestGroupMapping(t *testing.T) {
 		t.Fatal("empty team name entitled the user")
 	}
 }
+
+func TestSafeNextBlocksOpenRedirects(t *testing.T) {
+	bad := []string{"", "//evil.example", `/\evil.example`, `\\evil.example`, "/\t/evil.example", "/\n/evil.example",
+		"/\r/evil.example", "https://evil.example/x", "javascript:alert(1)", "evil.example", "/%2F%2Fevil.example\t",
+		"///evil.example", "/x\x7f", "/%2F%2Fevil.example"} // encoded slashes: rejected too, to be safe
+	for _, n := range bad {
+		if got := api.SafeNext(n); got != "/" {
+			t.Errorf("SafeNext(%q) = %q, want /", n, got)
+		}
+	}
+	good := map[string]string{"/requests/new": "/requests/new", "/requests?active=true": "/requests?active=true",
+		"/fleet#top": "/fleet", "/requests/req-1%20x": "/requests/req-1%20x"}
+	for in, want := range good {
+		if got := api.SafeNext(in); got != want {
+			t.Errorf("SafeNext(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -85,28 +85,48 @@ func (s *Server) Submit(ctx context.Context, id Identity, spec manifest.Spec) (s
 		return "", Preview{}, problem(http.StatusForbidden, "requester role required")
 	}
 	reqID := manifest.NewRequestID(s.now())
-	p, ok, err := s.Evaluate(ctx, id, spec, reqID)
-	if err != nil {
-		return "", p, err
-	}
-	if !ok {
-		code := http.StatusUnprocessableEntity
-		if len(p.Errors) == 0 {
-			code = http.StatusForbidden // denied by policy
+	var p Preview
+	var res manifest.Resolved
+	// Policy picks the tier from a usage snapshot. Tiers below security
+	// review assumed the owner was within quota, so the insert re-checks that
+	// atomically; if a concurrent submission used the room, re-evaluate (the
+	// request then lands in security review instead of slipping through).
+	for attempt := 0; ; attempt++ {
+		var ok bool
+		var err error
+		p, ok, err = s.Evaluate(ctx, id, spec, reqID)
+		if err != nil {
+			return "", p, err
 		}
-		return "", p, &Problem{Code: code, Msg: "request not accepted", Errors: p.Errors, Decision: &p.Decision}
-	}
-	res := *p.Resolved
-	err = s.Store.Create(ctx, store.Record{
-		RequestID: reqID, Owner: id.Email, Team: id.Team, Hostname: spec.Hostname, Role: spec.Role,
-		Tier: res.Metadata.ApprovalTier, VCPU: s.Catalog.Profile(spec.ComputeProfile).VCPU, CreatedAt: s.now(),
-	})
-	if errors.Is(err, store.ErrHostnameTaken) {
-		return "", p, &Problem{Code: http.StatusConflict, Msg: "hostname already in use",
-			Errors: manifest.ValidationErrors{{Field: "spec.hostname", Msg: "already in use"}}}
-	}
-	if err != nil {
-		return "", p, err
+		if !ok {
+			code := http.StatusUnprocessableEntity
+			if len(p.Errors) == 0 {
+				code = http.StatusForbidden // denied by policy
+			}
+			return "", p, &Problem{Code: code, Msg: "request not accepted", Errors: p.Errors, Decision: &p.Decision}
+		}
+		res = *p.Resolved
+		rec := store.Record{
+			RequestID: reqID, Owner: id.Email, Team: id.Team, Hostname: spec.Hostname, Role: spec.Role,
+			Tier: res.Metadata.ApprovalTier, VCPU: s.Catalog.Profile(spec.ComputeProfile).VCPU, CreatedAt: s.now(),
+		}
+		if rec.Tier == manifest.TierSecurityReview {
+			err = s.Store.Create(ctx, rec)
+		} else {
+			q := s.Quota(id.Email)
+			err = s.Store.CreateWithin(ctx, rec, store.Limit{MaxVMs: q.MaxVMs, MaxVCPU: q.MaxVCPU})
+		}
+		if errors.Is(err, store.ErrOverQuota) && attempt < 3 {
+			continue
+		}
+		if errors.Is(err, store.ErrHostnameTaken) {
+			return "", p, &Problem{Code: http.StatusConflict, Msg: "hostname already in use",
+				Errors: manifest.ValidationErrors{{Field: "spec.hostname", Msg: "already in use"}}}
+		}
+		if err != nil {
+			return "", p, err
+		}
+		break
 	}
 	if err := s.Workflows.Start(ctx, res); err != nil {
 		_ = s.Store.Deactivate(ctx, reqID, "workflow failed to start")

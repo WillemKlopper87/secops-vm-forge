@@ -17,7 +17,15 @@ var (
 	ErrNotFound      = errors.New("store: not found")
 	ErrHostnameTaken = errors.New("store: hostname already in use")
 	ErrCallbackUsed  = errors.New("store: callback already used")
+	ErrOverQuota     = errors.New("store: owner quota exceeded")
 )
+
+// Limit is the owner quota a creation must still fit in when it is written.
+// Policy decided the approval tier from a usage snapshot; re-checking at
+// insert time (atomically) stops concurrent submissions from both passing.
+type Limit struct {
+	MaxVMs, MaxVCPU int
+}
 
 type Record struct {
 	RequestID string    `json:"requestId"`
@@ -66,6 +74,9 @@ type AuditEvent struct {
 
 type Store interface {
 	Create(ctx context.Context, r Record) error
+	// CreateWithin creates r only if the owner's active usage plus r still
+	// fits lim, checked atomically with the insert; otherwise ErrOverQuota.
+	CreateWithin(ctx context.Context, r Record, lim Limit) error
 	Get(ctx context.Context, requestID string) (Record, error)
 	List(ctx context.Context, f Filter) ([]Record, error) // newest first
 	Usage(ctx context.Context, owner string) (vms, vcpu int, err error)
@@ -178,6 +189,26 @@ func (m *Memory) Health(_ context.Context, ids []string) (map[string]HostHealth,
 func (m *Memory) Create(_ context.Context, r Record) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.createLocked(r)
+}
+
+func (m *Memory) CreateWithin(_ context.Context, r Record, lim Limit) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var vms, vcpu int
+	for _, x := range m.records {
+		if x.Active && x.Owner == r.Owner {
+			vms++
+			vcpu += x.VCPU
+		}
+	}
+	if vms >= lim.MaxVMs || vcpu+r.VCPU > lim.MaxVCPU {
+		return ErrOverQuota
+	}
+	return m.createLocked(r)
+}
+
+func (m *Memory) createLocked(r Record) error {
 	for _, x := range m.records {
 		if x.Active && x.Hostname == r.Hostname {
 			return ErrHostnameTaken

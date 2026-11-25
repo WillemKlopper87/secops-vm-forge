@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -294,5 +295,33 @@ func TestSSHCertOwnerOnlyAndReadyOnly(t *testing.T) {
 	code, res := e.do(t, devA, "POST", path, body)
 	if code != http.StatusOK || res["principal"] != "a-van-der-merwe" || signer.principal != "a-van-der-merwe" {
 		t.Fatalf("owner: %d %v (signer saw %q)", code, res, signer.principal)
+	}
+}
+
+// Concurrent submissions must not all be auto-approved past the quota (3 VMs).
+func TestConcurrentSubmitsRespectQuota(t *testing.T) {
+	e := newServer(t)
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s := testutil.DevSpec()
+			s.Hostname = fmt.Sprintf("dev-race-%02d", i)
+			s.ComputeProfile = "standard"
+			e.do(t, devA, "POST", "/api/v1/requests", s)
+		}()
+	}
+	wg.Wait()
+	e.wf.mu.Lock()
+	defer e.wf.mu.Unlock()
+	auto := 0
+	for _, r := range e.wf.started {
+		if r.Metadata.ApprovalTier == manifest.TierAutoApproved {
+			auto++
+		}
+	}
+	if auto != 3 || len(e.wf.started) != 8 {
+		t.Fatalf("%d of %d submissions auto-approved; want exactly 3 (the rest need security review)", auto, len(e.wf.started))
 	}
 }

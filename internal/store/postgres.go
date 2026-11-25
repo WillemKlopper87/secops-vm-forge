@@ -190,7 +190,39 @@ func (p *Postgres) Health(ctx context.Context, ids []string) (map[string]HostHea
 }
 
 func (p *Postgres) Create(ctx context.Context, r Record) error {
-	_, err := p.Pool.Exec(ctx, `INSERT INTO requests (request_id, owner, team, hostname, role, tier, vcpu, created_at)
+	return p.insert(ctx, p.Pool, r)
+}
+
+// CreateWithin serialises creations per owner with a transaction-scoped
+// advisory lock, re-counts active usage, and inserts only if r still fits.
+func (p *Postgres) CreateWithin(ctx context.Context, r Record, lim Limit) error {
+	tx, err := p.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('forge-quota:' || $1, 0))`, r.Owner); err != nil {
+		return err
+	}
+	var vms, vcpu int
+	if err := tx.QueryRow(ctx, `SELECT count(*), COALESCE(sum(vcpu), 0) FROM requests WHERE owner = $1 AND active`, r.Owner).Scan(&vms, &vcpu); err != nil {
+		return err
+	}
+	if vms >= lim.MaxVMs || vcpu+r.VCPU > lim.MaxVCPU {
+		return ErrOverQuota
+	}
+	if err := p.insert(ctx, tx, r); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func (p *Postgres) insert(ctx context.Context, db execer, r Record) error {
+	_, err := db.Exec(ctx, `INSERT INTO requests (request_id, owner, team, hostname, role, tier, vcpu, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		r.RequestID, r.Owner, r.Team, r.Hostname, r.Role, r.Tier, r.VCPU, r.CreatedAt)
 	var pgErr *pgconn.PgError

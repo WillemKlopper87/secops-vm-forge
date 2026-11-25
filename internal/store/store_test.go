@@ -133,6 +133,37 @@ func contract(t *testing.T, s Store, prefix string) {
 		t.Fatalf("health for unknown request: %v", err)
 	}
 
+	// Quota re-check is atomic: 10 concurrent creations, room for exactly 2.
+	var qwg sync.WaitGroup
+	okCount := make(chan bool, 10)
+	for i := range 10 {
+		qwg.Add(1)
+		go func() {
+			defer qwg.Done()
+			err := s.CreateWithin(ctx, Record{RequestID: fmt.Sprintf("req-%s-q%d", prefix, i), Owner: "quota@x",
+				Hostname: fmt.Sprintf("dev-%s-q%d", prefix, i), Role: "developer", Tier: "auto-approved", VCPU: 4, CreatedAt: t0}, Limit{MaxVMs: 2, MaxVCPU: 16})
+			if err != nil && !errors.Is(err, ErrOverQuota) {
+				t.Errorf("CreateWithin: %v", err)
+			}
+			okCount <- err == nil
+		}()
+	}
+	qwg.Wait()
+	close(okCount)
+	created := 0
+	for ok := range okCount {
+		if ok {
+			created++
+		}
+	}
+	if vms, _, _ := s.Usage(ctx, "quota@x"); created != 2 || vms != 2 {
+		t.Fatalf("concurrent quota: %d created, %d active; want 2", created, vms)
+	}
+	if err := s.CreateWithin(ctx, Record{RequestID: "req-" + prefix + "-qcpu", Owner: "cpu@x", Hostname: "dev-" + prefix + "-qcpu",
+		Role: "developer", Tier: "x", VCPU: 32, CreatedAt: t0}, Limit{MaxVMs: 3, MaxVCPU: 16}); !errors.Is(err, ErrOverQuota) {
+		t.Fatalf("vCPU limit not enforced: %v", err)
+	}
+
 	// Catalog requests.
 	c1, err := s.CreateCatalogRequest(ctx, CatalogRequest{Requester: "a@x", Team: "pay", ToolName: "Terraform", ModuleID: "terraform-19",
 		Version: "1.9.8", Homepage: "https://www.terraform.io", Roles: []string{"developer"}, Justification: "infra labs"})

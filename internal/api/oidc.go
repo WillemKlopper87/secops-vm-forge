@@ -244,12 +244,28 @@ func (a *OIDCAuth) fromBearer(ctx context.Context, raw string) (Identity, error)
 
 // ---- browser login ------------------------------------------------------------
 
-// safeNext only allows local absolute paths (no open redirects).
-func safeNext(n string) string {
-	if !strings.HasPrefix(n, "/") || strings.HasPrefix(n, "//") || strings.HasPrefix(n, "/\\") {
+// SafeNext only allows local absolute paths (no open redirects). Browsers
+// strip tabs/newlines and treat backslashes as slashes, so "/\t/evil.com" or
+// "/\\evil.com" would become "//evil.com": reject control characters and
+// backslashes outright, require a parse with no scheme or host and a path
+// starting with exactly one "/", and redirect to the re-serialised URI.
+func SafeNext(n string) string {
+	if n == "" || strings.ContainsAny(n, "\\") || strings.IndexFunc(n, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
 		return "/"
 	}
-	return n
+	u, err := url.Parse(n)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" ||
+		!strings.HasPrefix(u.Path, "/") || strings.HasPrefix(u.Path, "//") {
+		return "/"
+	}
+	out := u.EscapedPath()
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	if strings.HasPrefix(out, "//") || !strings.HasPrefix(out, "/") {
+		return "/"
+	}
+	return out
 }
 
 func (a *OIDCAuth) Routes(mux *http.ServeMux) {
@@ -261,7 +277,7 @@ func (a *OIDCAuth) Routes(mux *http.ServeMux) {
 func (a *OIDCAuth) login(w http.ResponseWriter, r *http.Request) {
 	ls := loginState{
 		State: randToken(), Nonce: randToken(), Verifier: oauth2.GenerateVerifier(),
-		Next: safeNext(r.URL.Query().Get("next")), Exp: a.Now().Add(10 * time.Minute).Unix(),
+		Next: SafeNext(r.URL.Query().Get("next")), Exp: a.Now().Add(10 * time.Minute).Unix(),
 	}
 	v, err := a.sign(ls)
 	if err != nil {
