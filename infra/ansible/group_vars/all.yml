@@ -67,7 +67,7 @@ osquery_sha256:
   rhel: "e0ba6a45327a5abdfa42b4ae9f37637af5c4006d588061940668358f80d59244"
 
 # SIEM syslog-over-TLS receiver.
-siem_host: "REPLACE"                    # e.g. syslog-ingest.siem.internal
+siem_host: "REPLACE"                    # set with `WRITE=1 make siem-check` (deploy/splunk/README.md)
 siem_port: 6514
 siem_tls_peer_name: "{{ siem_host }}"   # name expected in the receiver's certificate
 siem_ca_pem: "{{ lookup('ansible.builtin.env', 'SIEM_CA_PEM') }}"

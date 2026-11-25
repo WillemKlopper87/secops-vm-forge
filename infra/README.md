@@ -81,7 +81,8 @@ Packer template.
 ## Before the first build
 
 1. Fill the remaining `REPLACE`s in `ansible/group_vars/all.yml`: Falcon
-   sensor URLs + SHA-256 (from your Falcon console), SIEM host, and the Vault
+   sensor URLs + SHA-256 (from your Falcon console), the SIEM receiver
+   (`WRITE=1 make siem-check`, see `deploy/splunk/README.md`), and the Vault
    SSH CA public key (`WRITE=1 make vault-ssh-ca`). ComplianceAsCode 0.1.82 and osquery 5.24.1
    are pinned already; mirror them internally and repoint the URLs.
 2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.

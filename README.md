@@ -40,6 +40,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `infra/` | Phase 1 image factory: Packer, Ansible roles, OpenSCAP tailoring, OpenTofu (see `infra/README.md`) |
 | `scripts/`, `Makefile` | Image factory, bundle publish and catalog checks: `make check`, `make image`, `make bundle`, `make catalog-check` (no CI service required; see `infra/README.md`) |
 | `deploy/systemd/` | Monthly image-factory timer for a build VM |
+| `deploy/splunk/` | What to ask the Splunk admin, TLS input config, `make siem-check` |
 | `.github/workflows/` | Optional, manual-only wrappers that call the same `make` targets |
 
 ## Run locally (dry run)

@@ -1,5 +1,5 @@
 .PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
-	bundle catalog-check builds vault-ssh-ca run-temporal run-worker run-api demo
+	bundle catalog-check builds vault-ssh-ca siem-check run-temporal run-worker run-api demo
 
 BIN := bin
 # Which builds image/image-register run: provider (aws|azure|vsphere) or a
@@ -72,6 +72,11 @@ catalog-check:
 # policy; WRITE=1 also puts the CA public key into the repo config.
 vault-ssh-ca:
 	scripts/vault-ssh-ca.sh
+
+# Check the SIEM receiver (TLS, test event, Splunk search); WRITE=1 sets siem_host.
+# See deploy/splunk/README.md for the variables.
+siem-check:
+	scripts/siem-check.sh
 
 # ---- Local dry-run stack (three terminals). Requires the Temporal CLI. -------
 run-temporal:
