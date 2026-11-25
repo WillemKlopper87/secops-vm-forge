@@ -4,10 +4,10 @@ package testutil
 import (
 	"testing"
 
-	catalogdata "github.com/your-org/forge/catalog"
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/imagereg"
-	"github.com/your-org/forge/internal/manifest"
+	catalogdata "github.com/WillemKlopper87/secops-vm-forge/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 func Catalog(t testing.TB) *catalog.Catalog {

@@ -10,7 +10,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/your-org/forge/internal/bundle"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/bundle"
 )
 
 // cmdPull downloads the provisioning bundle and its detached signature

@@ -12,14 +12,14 @@ import (
 	"github.com/stretchr/testify/mock"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/artifacts"
-	"github.com/your-org/forge/internal/dryrun"
-	"github.com/your-org/forge/internal/gates/falcon"
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/store"
-	"github.com/your-org/forge/internal/testutil"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/artifacts"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/dryrun"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/falcon"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 type fakeRecords struct {

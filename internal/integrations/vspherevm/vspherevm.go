@@ -14,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/your-org/forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
 )
 
 var moid = regexp.MustCompile(`^vm-[0-9]{1,10}$`)

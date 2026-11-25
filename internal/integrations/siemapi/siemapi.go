@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/gates/siem"
-	"github.com/your-org/forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/siem"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
 )
 
 // Values are interpolated into SPL / used as phrases; only allow what

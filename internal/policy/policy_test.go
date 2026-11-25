@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/policy"
-	"github.com/your-org/forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/policy"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
 )
 
 func TestDecisions(t *testing.T) {

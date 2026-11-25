@@ -10,12 +10,12 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/imagereg"
-	"github.com/your-org/forge/internal/integrations/vaultssh"
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/policy"
-	"github.com/your-org/forge/internal/store"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/vaultssh"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/policy"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 // Problem is a user-facing error with an HTTP status. Both the JSON API and

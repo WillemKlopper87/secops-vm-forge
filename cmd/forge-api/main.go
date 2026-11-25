@@ -34,13 +34,13 @@ import (
 
 	"go.temporal.io/sdk/client"
 
-	"github.com/your-org/forge/internal/api"
-	"github.com/your-org/forge/internal/artifacts"
-	"github.com/your-org/forge/internal/config"
-	"github.com/your-org/forge/internal/imagereg"
-	"github.com/your-org/forge/internal/integrations/vaultssh"
-	"github.com/your-org/forge/internal/policy"
-	"github.com/your-org/forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/api"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/artifacts"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/config"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/vaultssh"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/policy"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
 func main() {

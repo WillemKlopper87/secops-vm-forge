@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
 )
 
 // When FORGE_FAKE_TOFU is set, the test binary itself acts as `tofu`: it logs

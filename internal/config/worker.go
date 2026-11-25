@@ -9,7 +9,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/provision"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/provision"
 )
 
 // WorkerConfig is the non-secret configuration of forge-worker's real

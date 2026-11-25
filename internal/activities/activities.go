@@ -15,13 +15,13 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 
-	"github.com/your-org/forge/internal/bootstrap"
-	"github.com/your-org/forge/internal/callbacktoken"
-	"github.com/your-org/forge/internal/gates/falcon"
-	"github.com/your-org/forge/internal/gates/oscap"
-	"github.com/your-org/forge/internal/gates/siem"
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/bootstrap"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/callbacktoken"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/falcon"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/oscap"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/siem"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
 // VMInfo identifies a provisioned VM to later activities.

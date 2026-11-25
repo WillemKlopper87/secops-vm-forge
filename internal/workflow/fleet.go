@@ -6,7 +6,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/your-org/forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
 )
 
 const (

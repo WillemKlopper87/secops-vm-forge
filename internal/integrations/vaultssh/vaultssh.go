@@ -26,9 +26,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/integrations/httpx"
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)

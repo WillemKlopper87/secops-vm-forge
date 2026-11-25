@@ -14,7 +14,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 // LocalGit commits into a local clone with the git CLI and optionally pushes.

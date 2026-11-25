@@ -9,8 +9,8 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 const SignalExtend = "extend-lease"

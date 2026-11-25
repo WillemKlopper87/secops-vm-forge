@@ -8,8 +8,8 @@ import (
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 var ErrWorkflowNotFound = errors.New("workflow not found")

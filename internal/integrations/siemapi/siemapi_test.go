@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/gates/siem"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/siem"
 )
 
 const raw = `2026-11-25T10:00:00Z dev-box-01 {"@timestamp":"2026-11-25T10:00:00Z","host":"dev-box-01","program":"forge-verify","message":"request_id=req-1 nonce=abc123","forge_request_id":"req-1"}`

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/dryrun"
-	"github.com/your-org/forge/internal/gates/falcon"
-	"github.com/your-org/forge/internal/gates/oscap"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/dryrun"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/falcon"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/oscap"
 )
 
 type fakeHosts []falcon.Device

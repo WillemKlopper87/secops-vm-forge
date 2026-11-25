@@ -11,8 +11,8 @@ import (
 
 	"github.com/open-policy-agent/opa/v1/rego"
 
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 //go:embed rego/*.rego

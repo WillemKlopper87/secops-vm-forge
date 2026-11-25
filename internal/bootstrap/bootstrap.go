@@ -11,7 +11,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 //go:embed userdata.tmpl

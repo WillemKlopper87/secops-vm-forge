@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 )
 
 // contract runs the same behavioural checks against any Store.

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/integrations/azurevm"
-	"github.com/your-org/forge/internal/integrations/vspherevm"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/azurevm"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/vspherevm"
 )
 
 const azVM = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-forge/providers/Microsoft.Compute/virtualMachines/wks-analyst-01"

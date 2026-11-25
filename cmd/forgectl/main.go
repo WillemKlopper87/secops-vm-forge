@@ -29,9 +29,9 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/config"
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/config"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 func main() {

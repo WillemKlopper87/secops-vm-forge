@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
 )
 
 func TestValidateAcceptsDevRequest(t *testing.T) {

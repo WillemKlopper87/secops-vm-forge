@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/your-org/forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 )
 
 //go:embed migrations/*.sql

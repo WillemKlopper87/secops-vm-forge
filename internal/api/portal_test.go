@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/store"
-	"github.com/your-org/forge/internal/testutil"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 func (e env) page(t *testing.T, w who, method, path string, form url.Values) (*http.Response, string) {

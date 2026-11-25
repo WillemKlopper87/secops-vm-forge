@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/your-org/forge/internal/gates/falcon"
-	"github.com/your-org/forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/falcon"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
 )
 
 type Client struct {

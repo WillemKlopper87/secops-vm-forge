@@ -25,8 +25,8 @@ import (
 	"regexp"
 	"sort"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 )
 
 type Tofu struct {

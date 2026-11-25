@@ -10,10 +10,10 @@ import (
 
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/gates/falcon"
-	"github.com/your-org/forge/internal/gates/siem"
-	"github.com/your-org/forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/falcon"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/siem"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
 type fleetFakes struct {

@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/your-org/forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
 )
 
 // RFC 1123 label, lowercase only, 3–63 chars.

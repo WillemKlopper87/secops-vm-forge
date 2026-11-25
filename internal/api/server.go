@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/activities"
-	"github.com/your-org/forge/internal/callbacktoken"
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/imagereg"
-	"github.com/your-org/forge/internal/manifest"
-	"github.com/your-org/forge/internal/policy"
-	"github.com/your-org/forge/internal/store"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/callbacktoken"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/policy"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 // ArtifactStore receives files uploaded by hosts (see internal/artifacts).

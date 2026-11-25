@@ -13,7 +13,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
 )
 
 const (

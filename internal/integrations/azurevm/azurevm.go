@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/your-org/forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
 )
 
 const apiVersion = "2024-07-01"

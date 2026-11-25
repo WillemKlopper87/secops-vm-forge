@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/gates/oscap"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/oscap"
 )
 
 // Generate returns file name -> content for every tailoring file.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/integrations/httpx"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/integrations/httpx"
 )
 
 // Planner proposes a plan for a request. feedback carries policy errors from

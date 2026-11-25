@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/imagereg"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 )
 
 // Resolve pins every reference in a validated request and injects the

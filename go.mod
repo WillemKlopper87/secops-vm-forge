@@ -1,4 +1,4 @@
-module github.com/your-org/forge
+module github.com/WillemKlopper87/secops-vm-forge
 
 go 1.27.1
 

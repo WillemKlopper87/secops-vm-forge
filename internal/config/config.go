@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 
-	catalogdata "github.com/your-org/forge/catalog"
-	"github.com/your-org/forge/internal/catalog"
-	"github.com/your-org/forge/internal/imagereg"
+	catalogdata "github.com/WillemKlopper87/secops-vm-forge/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 )
 
 func Env(key, def string) string {

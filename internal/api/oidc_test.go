@@ -22,12 +22,12 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/your-org/forge/internal/api"
-	"github.com/your-org/forge/internal/artifacts"
-	"github.com/your-org/forge/internal/policy"
-	"github.com/your-org/forge/internal/store"
-	"github.com/your-org/forge/internal/testutil"
-	"github.com/your-org/forge/internal/workflow"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/api"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/artifacts"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/policy"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
 )
 
 // fakeIdP is a minimal OIDC provider: discovery, JWKS, authorization code

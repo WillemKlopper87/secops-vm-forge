@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/your-org/forge/internal/rsyslogmeta"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/rsyslogmeta"
 )
 
 // ---- siem-meta ---------------------------------------------------------------

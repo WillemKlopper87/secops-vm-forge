@@ -11,8 +11,8 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/your-org/forge/internal/scaffold"
-	"github.com/your-org/forge/internal/store"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/scaffold"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
 // RoleCatalog maintains the software catalog (IdP group <prefix>catalog).
