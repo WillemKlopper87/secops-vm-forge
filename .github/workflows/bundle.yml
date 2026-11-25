@@ -1,5 +1,5 @@
-# Provisioning bundle: lint, build, sign, verify, publish.
-# After publishing, set the worker's bundle.url / bundle.commit to this commit.
+# OPTIONAL wrapper around `make bundle` (scripts/bundle-publish.sh), which is
+# the real pipeline and runs anywhere. Manual trigger only.
 #
 # Repository configuration:
 #   vars:    AWS_REGION, BUNDLE_ROLE_ARN, BUNDLE_BUCKET, BUNDLE_PUBKEY
@@ -7,11 +7,6 @@
 name: bundle
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "infra/ansible/provision/**"
-      - "catalog/catalog.yaml"
   workflow_dispatch:
 
 permissions:
@@ -28,36 +23,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Go tests (catalog <-> bundle pins)
-        run: go test ./infra/ ./internal/bundle/
-      - name: Refuse unpinned checksums
-        run: |
-          if grep -n 'REPLACE' infra/ansible/provision/group_vars/all.yml; then
-            echo "::error::Fill every REPLACE pin before publishing a bundle"; exit 1
-          fi
-      - name: Lint
-        run: |
-          pipx install --include-deps ansible-lint
-          pipx install yamllint
-          yamllint -c .yamllint infra/ansible/provision
-          cd infra/ansible && ansible-lint provision/site.yml
-      - name: Build and sign
-        env:
-          FORGE_BUNDLE_SIGNING_KEY: ${{ secrets.FORGE_BUNDLE_SIGNING_KEY }}
-        run: go run ./cmd/forge-bundle build -src infra/ansible/provision -commit "$GITHUB_SHA" -out dist
-      - name: Verify against the public key baked into images
-        env:
-          BUNDLE_PUBKEY: ${{ vars.BUNDLE_PUBKEY }}
-        run: go run ./cmd/forge-bundle verify -bundle "dist/bundle-$GITHUB_SHA.tar.gz" -commit "$GITHUB_SHA" -pubkey "$BUNDLE_PUBKEY"
+      - run: pipx install --include-deps ansible-lint && pipx install yamllint
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.BUNDLE_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-      - name: Publish
-        env:
-          BUCKET: ${{ vars.BUNDLE_BUCKET }}
-        run: |
-          aws s3 cp "dist/bundle-$GITHUB_SHA.tar.gz" "s3://$BUCKET/forge/"
-          aws s3 cp "dist/bundle-$GITHUB_SHA.tar.gz.sig" "s3://$BUCKET/forge/"
-          echo "### Published bundle $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-          echo "Set worker bundle.commit to \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+      - env:
+          FORGE_BUNDLE_SIGNING_KEY: ${{ secrets.FORGE_BUNDLE_SIGNING_KEY }}
+          BUNDLE_PUBKEY: ${{ vars.BUNDLE_PUBKEY }}
+          BUNDLE_BUCKET: ${{ vars.BUNDLE_BUCKET }}
+        run: make bundle

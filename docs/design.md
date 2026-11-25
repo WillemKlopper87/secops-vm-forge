@@ -409,8 +409,9 @@ listed in the Exceptions Register for that role version. The score is recorded i
 
 ### 5.6 Image factory integration
 
-Packer stays in CI (GitLab/GitHub Actions) on a monthly schedule + manual trigger for critical CVEs.
-After build, CI runs `forge-imagereg register --distro rocky-9 --target aws-eu-west-1 --ref ami-… --arf … --sbom …`.
+Packer runs from `make image` (scripts, no CI service required): a systemd timer on a build VM fires
+monthly, and an operator starts it by hand for critical CVEs. Any CI system can call the same target.
+After build, the script runs `forge-imagereg register --distro rocky-9 --target aws-eu-west-1 --ref ami-… --arf … --sbom …`.
 Images are **only selectable once registered with a passing score**; the previous version stays
 selectable for 30 days, then is deprecated. The portal always resolves `distro + target` to the newest
 passing image at request time and pins it into the resolved manifest.

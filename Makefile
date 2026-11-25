@@ -1,7 +1,10 @@
-.PHONY: build test vet vuln tailor image-lint image-validate image run-temporal run-worker run-api demo
+.PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
+	bundle catalog-check builds run-temporal run-worker run-api demo
 
 BIN := bin
-DISTRO ?= rocky-9
+# Which builds image/image-register run: provider (aws|azure|vsphere) or a
+# source from infra/packer/builds.json; empty = all.
+ONLY ?=
 # FORGE_CALLBACK_KEY must be exported first (same value for api and worker):
 #   export FORGE_CALLBACK_KEY=<output of: openssl rand -hex 32>
 
@@ -33,11 +36,37 @@ image-validate:
 	packer fmt -check infra/packer
 	packer validate -syntax-only infra/packer
 
-# Needs AWS credentials, infra/packer/pilot.pkrvars.hcl, and FALCON_CID /
-# SIEM_CA_PEM in the environment. Usage: make image DISTRO=ubuntu-24.04
-image: build
-	packer init infra/packer
-	packer build -only='forge-golden.amazon-ebs.$(DISTRO)' -var-file=infra/packer/pilot.pkrvars.hcl infra/packer
+# Every pipeline step is a script under scripts/, so it runs the same from a
+# laptop, a build VM (deploy/systemd timer) or any CI system. Configuration is
+# environment variables: see scripts/image-factory.env.example. DRY_RUN=1
+# prints the packer/register/publish commands instead of running them.
+
+# Pre-build checks: go test, tailoring drift, lint, packer validate.
+check:
+	scripts/check.sh
+
+# List the builds (validated against the catalog).
+builds:
+	@go run ./cmd/forge-imagereg builds -only '$(ONLY)'
+
+# Build, gate and register. Usage: make image ONLY=vsphere
+image:
+	scripts/image-build.sh '$(ONLY)'
+
+# What the build VM's timer runs: checks first, then every build it is set up for.
+image-factory: check image
+
+# Re-register an earlier build: make image-register IMAGE_VERSION=2026.12.31200 [ONLY=aws]
+image-register:
+	scripts/image-register.sh '$(ONLY)'
+
+# Build, sign, verify and (if BUNDLE_BUCKET is set) publish the provisioning bundle.
+bundle:
+	scripts/bundle-publish.sh
+
+# Before merging a catalog branch: make catalog-check [BASE=origin/main]
+catalog-check:
+	scripts/catalog-check.sh $(BASE)
 
 # ---- Local dry-run stack (three terminals). Requires the Temporal CLI. -------
 run-temporal:

@@ -1,6 +1,7 @@
 // Command forge-imagereg is the image factory's glue between Packer, OpenSCAP
 // and the image registry. It runs in CI, never on hosts.
 //
+//	forge-imagereg builds   -catalog catalog.yaml -builds infra/packer/builds.json [-only aws|<source>] [-json]
 //	forge-imagereg tailor   -catalog catalog.yaml -out infra/oscap [-datastream ubuntu-24.04=/path/ds.xml ...]
 //	forge-imagereg gate     -catalog catalog.yaml -distro rocky-9 -arf build/rocky-9/arf.xml [-json out.json]
 //	forge-imagereg register -catalog catalog.yaml -distro rocky-9 -target aws-eu-west-1 -region eu-west-1 \
@@ -30,11 +31,13 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: forge-imagereg tailor|gate|register [flags]")
+		fmt.Fprintln(os.Stderr, "usage: forge-imagereg builds|tailor|gate|register [flags]")
 		os.Exit(2)
 	}
 	var err error
 	switch os.Args[1] {
+	case "builds":
+		err = cmdBuilds(os.Args[2:])
 	case "tailor":
 		err = cmdTailor(os.Args[2:])
 	case "gate":
@@ -54,6 +57,41 @@ type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+// ---- builds ------------------------------------------------------------------
+
+// cmdBuilds prints the validated build list, so shell scripts need no jq:
+// one tab-separated "source distro target builder provider" line per build.
+func cmdBuilds(args []string) error {
+	fs := flag.NewFlagSet("builds", flag.ExitOnError)
+	catPath := fs.String("catalog", "catalog/catalog.yaml", "catalog file")
+	path := fs.String("builds", "infra/packer/builds.json", "build list")
+	only := fs.String("only", "", "provider (aws|azure|vsphere) or source name; empty = all")
+	asJSON := fs.Bool("json", false, "print a JSON array instead of TSV")
+	fs.Parse(args)
+
+	cat, err := catalog.Load(*catPath)
+	if err != nil {
+		return err
+	}
+	all, err := imagereg.LoadBuilds(*path, cat)
+	if err != nil {
+		return err
+	}
+	sel, err := imagereg.SelectBuilds(all, *only)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		b, _ := json.Marshal(sel)
+		fmt.Println(string(b))
+		return nil
+	}
+	for _, b := range sel {
+		fmt.Printf("%s\t%s\t%s\t%s\t%s\n", b.Source, b.Distro, b.Target, b.Builder, b.Provider)
+	}
+	return nil
+}
 
 // ---- tailor ------------------------------------------------------------------
 

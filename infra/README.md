@@ -17,7 +17,7 @@ Pilot scope: **AWS, Ubuntu 24.04 + Rocky Linux 9**.
 | 6 | OpenSCAP scan → ARF + HTML | `ansible/image-scan.yml` | oscap errors |
 | 7 | **gate** | `forge-imagereg gate` | any rule fails, or fewer than `minEvaluatedRules` evaluated |
 | 8 | seal: delete Falcon AID, machine-id, host keys, osquery DB, forwarder queue, logs | `ansible/image-seal.yml` | an AID is still set; machine-id not reset |
-| 9 | register | CI `register` job → PR on `catalog/images.yaml` | register re-scores and refuses failing ARFs |
+| 9 | register | `scripts/image-register.sh` → Postgres, or `catalog/images.yaml` to commit | register re-scores and refuses failing ARFs |
 
 Hardening and scanning use the **same datastream and tailoring file**, so what
 is remediated is exactly what is checked. Image-wide exceptions live in
@@ -25,8 +25,58 @@ is remediated is exactly what is checked. Image-wide exceptions live in
 and review date); `make tailor` regenerates `oscap/*.xml`, and `go test ./infra`
 fails if they're stale.
 
-Evidence kept per build (CI artifact, 400 days): ARF, HTML report, generated
-remediation playbook, gate JSON, Packer manifest.
+Evidence kept per build in `build/evidence/<source>-<version>/` on the build
+host (archive it to your evidence store; keep 400 days): ARF, HTML report,
+generated remediation playbook, gate JSON, Packer manifest.
+
+## Running the pipelines (no CI service needed)
+
+Every pipeline is a script in `scripts/` behind a `make` target. They run the
+same on a laptop, on a build VM, or under any CI system; the files in
+`.github/workflows/` are optional, manual-only wrappers around these targets.
+
+| Target | Script | Does |
+|---|---|---|
+| `make check` | `check.sh` | go test, tailoring drift, yamllint + ansible-lint, packer validate |
+| `make builds [ONLY=…]` | — | lists `packer/builds.json` (validated against the catalog) |
+| `make image [ONLY=aws\|azure\|vsphere\|<source>]` | `image-build.sh` | Packer build → gate → evidence → register, one source at a time |
+| `make image-factory` | — | `check` then `image`: what the build VM's timer runs |
+| `make image-register IMAGE_VERSION=…` | `image-register.sh` | re-register an earlier build from its evidence |
+| `make bundle` | `bundle-publish.sh` | test, lint, sign, verify and (if `BUNDLE_BUCKET`) upload the provisioning bundle |
+| `make catalog-check [BASE=origin/main]` | `catalog-check.sh` | catalog tests + lint, Molecule for changed modules (if installed) |
+
+`DRY_RUN=1` prints the packer / register / upload commands instead of running
+them. `SKIP_LINT=1` and `SKIP_PACKER=1` skip those checks on boxes without
+Python or Packer.
+
+**Configuration** is environment variables, listed in
+`scripts/image-factory.env.example`. Cloud logins come from the machine, not
+the file: an AWS instance profile, `az login --identity` for Azure, a vSphere
+build account.
+
+**Scheduled builds on a build VM** (one per network that can reach its
+targets; set `ONLY=vsphere` on the datacenter one):
+
+```sh
+sudo useradd --system --create-home --home-dir /var/lib/forge-build forge-build
+sudo git clone <repo> /opt/forge && sudo chown -R forge-build: /opt/forge
+sudo install -d -m 0750 /etc/forge
+sudo install -m 0640 -o root -g forge-build scripts/image-factory.env.example /etc/forge/image-factory.env  # fill in
+sudo cp deploy/systemd/forge-image-factory.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now forge-image-factory.timer
+sudo systemctl start forge-image-factory     # build now (e.g. for a critical CVE)
+journalctl -u forge-image-factory -f
+```
+
+The timer fires at 02:00 UTC on the 3rd of each month; the unit fast-forwards
+`/opt/forge` to `main` first. With `FORGE_DATABASE_URL` set, images register
+straight into Postgres. Without it they are appended to `catalog/images.yaml`;
+set `OPEN_PR=1` (needs `gh`) to push a branch and open a pull request, or
+commit the file by hand.
+
+The build list lives in `packer/builds.json` (source → distro, catalog target,
+builder, provider). `go test ./infra` checks it against the catalog and the
+Packer template.
 
 ## Before the first build
 
@@ -34,9 +84,10 @@ remediation playbook, gate JSON, Packer manifest.
    version + SHA-256 (mirror it internally), Falcon sensor URLs + SHA-256,
    osquery URLs + SHA-256, SIEM host, bundle public key.
 2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.
-3. Provide `FALCON_CID` and `SIEM_CA_PEM` (env locally; repo secrets in CI).
-4. Self-hosted runner in the build VPC with label `forge-image-builder`, and an
-   OIDC-assumable IAM role with the Packer amazon-ebs permissions.
+3. Provide `FALCON_CID` and `SIEM_CA_PEM` (or `SIEM_CA_PEM_FILE`) in the
+   environment: see `scripts/image-factory.env.example`.
+4. A build host in the build VPC (Packer, Ansible core 2.17, Go) whose
+   instance profile has the Packer amazon-ebs permissions.
 
 ## Things to verify on the first run (marked VERIFY in files)
 
@@ -122,7 +173,7 @@ owner's group may log in; idle sessions disconnect after 15 minutes.
 # 2. With a local model (ollama pull qwen2.5-coder:14b):
 forge-scaffold new -spec terraform-19.forge-spec.yaml -pr
 # 3. Reviewers fill the REPLACE checksums from the publisher, check the
-#    warnings in the draft PR, and let CI run Molecule. To change anything,
+#    warnings in the draft PR, and run `make catalog-check` (Molecule). To change anything,
 #    edit roles/catalog_<id>/forge-plan.json and run:
 forge-scaffold render -dir infra/ansible/provision/roles/catalog_<id>
 ```
@@ -150,7 +201,7 @@ then `ansible-playbook -c local site.yml -e @/etc/forge/request.json` applies:
 
 Rules: `ansible.builtin` modules only (hosts have no extra collections), every
 download checksum-pinned in `provision/group_vars/all.yml`, pins must match the
-catalog. `go test ./infra` enforces all three. The bundle workflow refuses to
+catalog. `go test ./infra` enforces all three. `make bundle` refuses to
 publish while any `REPLACE` remains.
 
 Images now also trust the Vault SSH user CA (`roles/forge_ssh_ca`); set

@@ -1,0 +1,29 @@
+# Golden image factory on a build VM, without any CI service.
+# Install (as root):
+#   useradd --system --create-home --home-dir /var/lib/forge-build forge-build
+#   git clone <repo> /opt/forge && chown -R forge-build: /opt/forge
+#   install -m 0640 -o root -g forge-build scripts/image-factory.env.example /etc/forge/image-factory.env  # then fill it in
+#   cp deploy/systemd/forge-image-factory.{service,timer} /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now forge-image-factory.timer
+# Run now:  systemctl start forge-image-factory   Logs: journalctl -u forge-image-factory
+[Unit]
+Description=SecOps VM Forge golden image factory
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=forge-build
+Group=forge-build
+WorkingDirectory=/opt/forge
+EnvironmentFile=/etc/forge/image-factory.env
+Environment=HOME=/var/lib/forge-build
+# Build what is on main: fast-forward only, never local edits.
+ExecStartPre=/usr/bin/git -C /opt/forge pull --ff-only
+ExecStart=/usr/bin/make image-factory
+TimeoutStartSec=6h
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/forge /var/lib/forge-build

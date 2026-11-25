@@ -1,0 +1,8 @@
+[
+  {"source": "aws-ubuntu-24.04", "distro": "ubuntu-24.04", "target": "aws-eu-west-1", "builder": "amazon-ebs", "provider": "aws", "runner": "forge-image-builder"},
+  {"source": "aws-rocky-9", "distro": "rocky-9", "target": "aws-eu-west-1", "builder": "amazon-ebs", "provider": "aws", "runner": "forge-image-builder"},
+  {"source": "azure-ubuntu-24.04", "distro": "ubuntu-24.04", "target": "azure-za-north", "builder": "azure-arm", "provider": "azure", "runner": "forge-image-builder"},
+  {"source": "azure-rocky-9", "distro": "rocky-9", "target": "azure-za-north", "builder": "azure-arm", "provider": "azure", "runner": "forge-image-builder"},
+  {"source": "vsphere-ubuntu-24.04", "distro": "ubuntu-24.04", "target": "onprem-vsphere", "builder": "vsphere-clone", "provider": "vsphere", "runner": "forge-image-builder-dc1"},
+  {"source": "vsphere-rocky-9", "distro": "rocky-9", "target": "onprem-vsphere", "builder": "vsphere-clone", "provider": "vsphere", "runner": "forge-image-builder-dc1"}
+]

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Provisioning bundle: test, lint, build, sign, verify, publish.
+#
+#   scripts/bundle-publish.sh
+#
+#   FORGE_BUNDLE_SIGNING_KEY       base64 Ed25519 seed (from forge-bundle keygen), or
+#   FORGE_BUNDLE_SIGNING_KEY_FILE  a 0600 file holding it
+#   BUNDLE_PUBKEY                  public key baked into images (verified against)
+#   BUNDLE_BUCKET                  S3 bucket to publish to; unset = build and verify only
+#   AWS_ENDPOINT_URL_S3            optional, for S3-compatible stores (MinIO, etc.)
+#   BUNDLE_COMMIT                  default: git HEAD (the tree must be clean)
+#   SKIP_LINT=1, DRY_RUN=1
+#
+# After publishing, set the worker's bundle.commit to the printed commit.
+# Configuration arrives as environment variables, checked by require().
+# shellcheck source=scripts/lib.sh disable=SC2154
+source "$(dirname "$0")/lib.sh"
+
+need go git
+COMMIT="${BUNDLE_COMMIT:-$(git rev-parse HEAD)}"
+if [ -z "${BUNDLE_COMMIT:-}" ] && [ -n "$(git status --porcelain -- infra/ansible/provision catalog)" ]; then
+  die "infra/ansible/provision or catalog has uncommitted changes: the bundle must match commit $COMMIT"
+fi
+
+log "go test (catalog <-> bundle pins)"
+go test ./infra/ ./internal/bundle/
+
+if grep -n 'REPLACE' infra/ansible/provision/group_vars/all.yml; then
+  die "fill every REPLACE pin before publishing a bundle"
+fi
+
+if [ -z "${SKIP_LINT:-}" ]; then
+  need yamllint ansible-lint
+  yamllint -c .yamllint infra/ansible/provision
+  (cd infra/ansible && ansible-lint provision/site.yml)
+fi
+
+if [ -z "${FORGE_BUNDLE_SIGNING_KEY:-}" ] && [ -n "${FORGE_BUNDLE_SIGNING_KEY_FILE:-}" ]; then
+  FORGE_BUNDLE_SIGNING_KEY="$(cat "$FORGE_BUNDLE_SIGNING_KEY_FILE")"
+fi
+require FORGE_BUNDLE_SIGNING_KEY BUNDLE_PUBKEY
+export FORGE_BUNDLE_SIGNING_KEY
+
+out="dist"
+tgz="$out/bundle-$COMMIT.tar.gz"
+log "build and sign $COMMIT"
+go run ./cmd/forge-bundle build -src infra/ansible/provision -commit "$COMMIT" -out "$out"
+go run ./cmd/forge-bundle verify -bundle "$tgz" -commit "$COMMIT" -pubkey "$BUNDLE_PUBKEY"
+
+if [ -z "${BUNDLE_BUCKET:-}" ]; then
+  log "BUNDLE_BUCKET unset: built and verified $tgz, not published"
+  exit 0
+fi
+need aws
+run aws s3 cp "$tgz" "s3://$BUNDLE_BUCKET/forge/"
+run aws s3 cp "$tgz.sig" "s3://$BUNDLE_BUCKET/forge/"
+log "published bundle $COMMIT: set the worker's bundle.commit to $COMMIT"

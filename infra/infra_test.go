@@ -4,7 +4,6 @@ package infra_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/rsyslogmeta"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/tailor"
 )
@@ -185,21 +185,9 @@ func TestPlaybookReferencesExist(t *testing.T) {
 	for _, m := range src.FindAllStringSubmatch(string(hcl), -1) {
 		names = append(names, m[1])
 	}
-	wf, err := os.ReadFile("../.github/workflows/image-factory.yml")
+	ci, err := imagereg.LoadBuilds("packer/builds.json", cat)
 	if err != nil {
 		t.Fatal(err)
-	}
-	var doc struct {
-		Env struct {
-			Builds string `json:"BUILDS"`
-		} `json:"env"`
-	}
-	if err := yaml.Unmarshal(wf, &doc); err != nil {
-		t.Fatal(err)
-	}
-	var ci []struct{ Source, Distro, Target, Provider, Builder string }
-	if err := json.Unmarshal([]byte(doc.Env.Builds), &ci); err != nil {
-		t.Fatalf("workflow BUILDS is not valid JSON: %v", err)
 	}
 	for _, tg := range cat.Targets {
 		for _, d := range cat.Distros {
@@ -216,16 +204,16 @@ func TestPlaybookReferencesExist(t *testing.T) {
 				if b.Source == name {
 					found = true
 					if b.Distro != d.ID || b.Target != tg.ID || b.Provider != tg.Provider {
-						t.Errorf("CI build %s maps to %s/%s/%s, want %s/%s/%s", name, b.Distro, b.Target, b.Provider, d.ID, tg.ID, tg.Provider)
+						t.Errorf("builds.json %s maps to %s/%s/%s, want %s/%s/%s", name, b.Distro, b.Target, b.Provider, d.ID, tg.ID, tg.Provider)
 					}
 				}
 			}
 			if !found {
-				t.Errorf("CI BUILDS has no entry for %s", name)
+				t.Errorf("builds.json has no entry for %s", name)
 			}
 		}
 	}
 	if len(ci) != len(cat.Targets)*len(cat.Distros) {
-		t.Errorf("CI BUILDS has %d entries, catalog implies %d", len(ci), len(cat.Targets)*len(cat.Distros))
+		t.Errorf("builds.json has %d entries, catalog implies %d", len(ci), len(cat.Targets)*len(cat.Distros))
 	}
 }

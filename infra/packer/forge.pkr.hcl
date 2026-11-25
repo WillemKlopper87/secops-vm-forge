@@ -12,7 +12,7 @@
 #
 # Secrets come from the environment, never variables in files:
 #   FALCON_CID, FALCON_PROVISIONING_TOKEN (optional), SIEM_CA_PEM,
-#   AWS credentials (OIDC), Azure CLI login (OIDC), VSPHERE_SERVER/USER/PASSWORD.
+#   AWS credentials (instance profile or OIDC), Azure CLI login, VSPHERE_SERVER/USER/PASSWORD.
 #
 # Run from the repo root, one source at a time:
 #   packer init infra/packer
@@ -251,7 +251,7 @@ source "amazon-ebs" "aws" {
 }
 
 source "azure-arm" "azure" {
-  use_azure_cli_auth                     = true # CI: azure/login with OIDC federation
+  use_azure_cli_auth                     = true # az login --identity (build VM) or azure/login (CI)
   subscription_id                        = var.azure_subscription_id
   build_resource_group_name              = var.azure_build_resource_group
   virtual_network_resource_group_name    = var.azure_vnet_resource_group

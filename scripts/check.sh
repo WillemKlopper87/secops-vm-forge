@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Pre-build checks: Go tests (incl. infra consistency), tailoring drift,
+# YAML/Ansible lint, Packer validate. Usage: scripts/check.sh
+#
+#   SKIP_LINT=1     skip yamllint/ansible-lint (e.g. on a box without Python)
+#   SKIP_PACKER=1   skip packer validate
+# Configuration arrives as environment variables, checked by require().
+# shellcheck source=scripts/lib.sh disable=SC2154
+source "$(dirname "$0")/lib.sh"
+
+need go git
+
+log "go test ./..."
+go test ./...
+
+log "tailoring files are up to date"
+go run ./cmd/forge-imagereg tailor -catalog "$CATALOG" -out infra/oscap >/dev/null
+git diff --exit-code -- infra/oscap || die "infra/oscap is stale: run make tailor and commit"
+
+if [ -z "${SKIP_LINT:-}" ]; then
+  need yamllint ansible-lint
+  log "yamllint + ansible-lint"
+  yamllint -c .yamllint infra/ansible .github
+  (cd infra/ansible && ansible-lint)
+else
+  warn "lint skipped (SKIP_LINT)"
+fi
+
+if [ -z "${SKIP_PACKER:-}" ]; then
+  need packer
+  log "packer validate"
+  packer init infra/packer >/dev/null
+  packer fmt -check infra/packer
+  packer validate -syntax-only infra/packer
+else
+  warn "packer validate skipped (SKIP_PACKER)"
+fi
+
+log "checks passed"

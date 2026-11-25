@@ -38,7 +38,9 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `internal/bundle` | Build/sign/verify/extract provisioning bundles (shared by CI and forge-agent) |
 | `deploy/worker.example.yaml` | Real-backend worker config (secrets via env only) |
 | `infra/` | Phase 1 image factory: Packer, Ansible roles, OpenSCAP tailoring, OpenTofu (see `infra/README.md`) |
-| `.github/workflows/image-factory.yml` | Monthly + on-demand image builds, evidence upload, registry PR |
+| `scripts/`, `Makefile` | Image factory, bundle publish and catalog checks: `make check`, `make image`, `make bundle`, `make catalog-check` (no CI service required; see `infra/README.md`) |
+| `deploy/systemd/` | Monthly image-factory timer for a build VM |
+| `.github/workflows/` | Optional, manual-only wrappers that call the same `make` targets |
 
 ## Run locally (dry run)
 
@@ -88,8 +90,8 @@ quarantine → destroy, and duplicate AID → quarantine.
   release, stop/start and destroy; `FORGE_BACKEND=real` with
   `deploy/worker.example.yaml`.
 - Provisioning bundle in `infra/ansible/provision` (owner account, server and
-  developer overlays, 7 catalog roles), built and signed by `forge-bundle` and
-  `.github/workflows/bundle.yml`. Fill the 4 checksum `REPLACE`s and verify
+  developer overlays, 7 catalog roles), built and signed by `forge-bundle` via
+  `make bundle`. Fill the 4 checksum `REPLACE`s and verify
   the Docker key fingerprint before publishing.
 - `forgectl ssh` / `POST /requests/{id}/ssh-cert` for 8-hour certificates.
 - Not done: Microsoft Sentinel adapter (if that's your SIEM); forge-api and
@@ -141,7 +143,7 @@ quarantine → destroy, and duplicate AID → quarantine.
   *draft* PR with a reviewer checklist.
 - `forge-scaffold render`: re-render after editing the reviewed
   `forge-plan.json`; `go test ./infra` fails if a generated role is hand-edited.
-- `.github/workflows/catalog-pr.yml`: tests + lint on catalog PRs, and Molecule
+- `make catalog-check`: tests + lint for catalog branches, and Molecule
   installs each changed module on Ubuntu 24.04 and Rocky 9 containers once its
   checksums are filled.
 
