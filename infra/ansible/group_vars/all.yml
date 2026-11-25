@@ -39,9 +39,9 @@ forge_oscap_tailoring: "/usr/share/forge/oscap/{{ forge_distro }}-{{ forge_image
 
 # ComplianceAsCode upstream release (Ubuntu). Mirror it internally and point
 # forge_ssg_url there; the build VM should not need GitHub egress.
-forge_ssg_version: "REPLACE"            # e.g. 0.1.79; must contain ubuntu2404 content
+forge_ssg_version: "0.1.82"             # contains ubuntu2404 CIS L1 server/workstation profiles
 forge_ssg_url: "https://github.com/ComplianceAsCode/content/releases/download/v{{ forge_ssg_version }}/scap-security-guide-{{ forge_ssg_version }}.zip"
-forge_ssg_sha256: "REPLACE"
+forge_ssg_sha256: "765e84bdce7f9055f9b9c2dd0ee2b713d4255f8eec94eac6d35ea4973c28919c"  # scap-security-guide-0.1.82.zip (GitHub release asset digest)
 
 # CrowdStrike Falcon sensor, from your internal artifact store (download it
 # once from the Falcon console / sensor-download API and pin its SHA-256).
@@ -57,12 +57,14 @@ falcon_provisioning_token: "{{ lookup('ansible.builtin.env', 'FALCON_PROVISIONIN
 falcon_download_headers: {}             # e.g. {Authorization: "Bearer ..."} via env lookup
 
 # osquery, pinned.
+# osquery 5.24.1; point these at your internal mirror. SHA-256s are the
+# GitHub release asset digests.
 osquery_url:
-  debian: "REPLACE"                     # https://pkg.osquery.io/deb/osquery_<ver>-1.linux_amd64.deb
-  rhel: "REPLACE"                       # https://pkg.osquery.io/rpm/osquery-<ver>-1.linux.x86_64.rpm
+  debian: "https://github.com/osquery/osquery/releases/download/5.24.1/osquery_5.24.1-1.linux_amd64.deb"
+  rhel: "https://github.com/osquery/osquery/releases/download/5.24.1/osquery-5.24.1-1.linux.x86_64.rpm"
 osquery_sha256:
-  debian: "REPLACE"
-  rhel: "REPLACE"
+  debian: "c6a37aec1156712cce0fafeb01a3697a2b73a1863a2b39fc3473b07600aea68d"
+  rhel: "e0ba6a45327a5abdfa42b4ae9f37637af5c4006d588061940668358f80d59244"
 
 # SIEM syslog-over-TLS receiver.
 siem_host: "REPLACE"                    # e.g. syslog-ingest.siem.internal

@@ -16,7 +16,7 @@ forge_download_base:
 forge_catalog_pins:
   docker-ce:
     version: "27.3.1"
-    # Docker's release signing key. VERIFY against https://docs.docker.com/engine/install/
+    # Docker's release signing key (checked against download.docker.com/linux/ubuntu/gpg)
     gpg_fingerprint: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
     deb_version: "5:27.3.1-1~ubuntu.24.04~noble"
     rpm_version: "27.3.1-1.el9"
@@ -25,17 +25,17 @@ forge_catalog_pins:
     uv_version: "0.5.4"
   nodejs-22:
     version: "22.11.0"
-    sha256: "REPLACE"          # node-v22.11.0-linux-x64.tar.xz from SHASUMS256.txt (verify its signature)
+    sha256: "83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72"  # node-v22.11.0-linux-x64.tar.xz, nodejs.org/dist/v22.11.0/SHASUMS256.txt
   postgres-16-client:
     version: "16.4"            # distro packages (Ubuntu 24.04 main / Rocky 9 AppStream module 16); major enforced
   golang-123:
     version: "1.23.3"
-    sha256: "REPLACE"          # go1.23.3.linux-amd64.tar.gz from https://go.dev/dl/?mode=json
+    sha256: "a0afb9744c00648bafb1b90b4aba5bdb86f424f02f9275399ce0c20b93a2c3a8"  # go1.23.3.linux-amd64.tar.gz, go.dev/dl/?mode=json
   k8s-cli:
     version: "1.31.2"
-    kubectl_sha256: "REPLACE"  # https://dl.k8s.io/release/v1.31.2/bin/linux/amd64/kubectl.sha256
+    kubectl_sha256: "399e9d1995da80b64d2ef3606c1a239018660d8b35209fba3f7b0bc11c631c68"  # dl.k8s.io/release/v1.31.2/bin/linux/amd64/kubectl.sha256
     helm_version: "3.16.2"
-    helm_sha256: "REPLACE"     # https://get.helm.sh/helm-v3.16.2-linux-amd64.tar.gz.sha256sum
+    helm_sha256: "9318379b847e333460d33d291d4c088156299a26cd93d570a7f5d0c36e50b5bb"  # get.helm.sh/helm-v3.16.2-linux-amd64.tar.gz.sha256sum
   vscode-server:
     version: "1.95.2"          # the VS Code client installs its server on connect; this role prepares the host
 

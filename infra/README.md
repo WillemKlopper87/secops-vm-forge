@@ -80,9 +80,10 @@ Packer template.
 
 ## Before the first build
 
-1. Fill every `REPLACE` in `ansible/group_vars/all.yml`: ComplianceAsCode
-   version + SHA-256 (mirror it internally), Falcon sensor URLs + SHA-256,
-   osquery URLs + SHA-256, SIEM host, bundle public key.
+1. Fill the remaining `REPLACE`s in `ansible/group_vars/all.yml`: Falcon
+   sensor URLs + SHA-256 (from your Falcon console), SIEM host, bundle public
+   key, Vault SSH CA public key. ComplianceAsCode 0.1.82 and osquery 5.24.1
+   are pinned already; mirror them internally and repoint the URLs.
 2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.
 3. Provide `FALCON_CID` and `SIEM_CA_PEM` (or `SIEM_CA_PEM_FILE`) in the
    environment: see `scripts/image-factory.env.example`.

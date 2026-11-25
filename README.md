@@ -80,8 +80,9 @@ quarantine → destroy, and duplicate AID → quarantine.
 ## Not done yet (by phase)
 
 **Phase 1 (written, not yet run against AWS)**
-- Image factory is in `infra/` (see `infra/README.md`): fill the `REPLACE`
-  pins and run it once per distro. Rocky SCAP content and several rule IDs are
+- Image factory is in `infra/` (see `infra/README.md`): fill the remaining
+  `REPLACE`s (Falcon sensor, SIEM host, bundle and SSH CA public keys) and run
+  it once per distro. Rocky SCAP content and several rule IDs are
   flagged VERIFY; the build checks them and fails loudly if wrong.
 
 **Phase 2 (written, not yet run against AWS)**
@@ -91,8 +92,9 @@ quarantine → destroy, and duplicate AID → quarantine.
   `deploy/worker.example.yaml`.
 - Provisioning bundle in `infra/ansible/provision` (owner account, server and
   developer overlays, 7 catalog roles), built and signed by `forge-bundle` via
-  `make bundle`. Fill the 4 checksum `REPLACE`s and verify
-  the Docker key fingerprint before publishing.
+  `make bundle`. Download checksums are pinned from the publishers (Node.js,
+  Go, kubectl, Helm) and the Docker repo key fingerprint is checked; mirror
+  the downloads internally before go-live.
 - `forgectl ssh` / `POST /requests/{id}/ssh-cert` for 8-hour certificates.
 - Not done: Microsoft Sentinel adapter (if that's your SIEM); forge-api and
   forge-worker must share `artifactDir` (same host or EFS) until artifacts

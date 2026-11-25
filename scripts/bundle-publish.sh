@@ -17,6 +17,11 @@
 source "$(dirname "$0")/lib.sh"
 
 need go git
+
+# Keep the signing key out of the environment of tests and linters: only the
+# signing command gets it.
+signing_key="${FORGE_BUNDLE_SIGNING_KEY:-}"
+unset FORGE_BUNDLE_SIGNING_KEY
 COMMIT="${BUNDLE_COMMIT:-$(git rev-parse HEAD)}"
 if [ -z "${BUNDLE_COMMIT:-}" ] && [ -n "$(git status --porcelain -- infra/ansible/provision catalog)" ]; then
   die "infra/ansible/provision or catalog has uncommitted changes: the bundle must match commit $COMMIT"
@@ -25,7 +30,7 @@ fi
 log "go test (catalog <-> bundle pins)"
 go test ./infra/ ./internal/bundle/
 
-if grep -n 'REPLACE' infra/ansible/provision/group_vars/all.yml; then
+if grep -n '"REPLACE"' infra/ansible/provision/group_vars/all.yml; then
   die "fill every REPLACE pin before publishing a bundle"
 fi
 
@@ -35,17 +40,18 @@ if [ -z "${SKIP_LINT:-}" ]; then
   (cd infra/ansible && ansible-lint provision/site.yml)
 fi
 
-if [ -z "${FORGE_BUNDLE_SIGNING_KEY:-}" ] && [ -n "${FORGE_BUNDLE_SIGNING_KEY_FILE:-}" ]; then
-  FORGE_BUNDLE_SIGNING_KEY="$(cat "$FORGE_BUNDLE_SIGNING_KEY_FILE")"
+if [ -z "$signing_key" ] && [ -n "${FORGE_BUNDLE_SIGNING_KEY_FILE:-}" ]; then
+  signing_key="$(cat "$FORGE_BUNDLE_SIGNING_KEY_FILE")"
 fi
-require FORGE_BUNDLE_SIGNING_KEY BUNDLE_PUBKEY
-export FORGE_BUNDLE_SIGNING_KEY
+[ -n "$signing_key" ] || die "set FORGE_BUNDLE_SIGNING_KEY or FORGE_BUNDLE_SIGNING_KEY_FILE"
+require BUNDLE_PUBKEY
 
 out="dist"
 tgz="$out/bundle-$COMMIT.tar.gz"
 log "build and sign $COMMIT"
-go run ./cmd/forge-bundle build -src infra/ansible/provision -commit "$COMMIT" -out "$out"
-go run ./cmd/forge-bundle verify -bundle "$tgz" -commit "$COMMIT" -pubkey "$BUNDLE_PUBKEY"
+go build -o bin/ ./cmd/forge-bundle
+FORGE_BUNDLE_SIGNING_KEY="$signing_key" bin/forge-bundle build -src infra/ansible/provision -commit "$COMMIT" -out "$out"
+bin/forge-bundle verify -bundle "$tgz" -commit "$COMMIT" -pubkey "$BUNDLE_PUBKEY"
 
 if [ -z "${BUNDLE_BUCKET:-}" ]; then
   log "BUNDLE_BUCKET unset: built and verified $tgz, not published"
