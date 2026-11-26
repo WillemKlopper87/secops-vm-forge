@@ -58,6 +58,46 @@
     name: "{{ 'walinuxagent' if forge_distro_cfg.family == 'debian' else 'WALinuxAgent' }}"
     state: present
 
+# The CIS remediation changes PAM only through authselect and aborts when no
+# profile is active. Cloud images normally have one; a minimal image or a
+# custom template may not. Select the RHEL 9 default (sssd: local accounts
+# still authenticate through pam_unix) only when nothing is selected, so an
+# image that already has a profile keeps it.
+- name: Ensure an authselect profile manages PAM (RHEL family)
+  when: forge_distro_cfg.family == 'rhel'
+  block:
+    - name: Install authselect
+      ansible.builtin.dnf:
+        name: authselect
+        state: present
+    - name: Check for an active authselect profile
+      ansible.builtin.command: authselect current
+      register: forge_base_authselect
+      changed_when: false
+      failed_when: false
+    - name: Select the sssd authselect profile
+      when: forge_base_authselect.rc != 0
+      ansible.builtin.command: authselect select sssd --force
+      changed_when: true
+
+# CIS "restrict access to su" (use_pam_wheel_group_for_su). ComplianceAsCode
+# ships no Ansible fix for it, so the image applies it here: su is limited to
+# the members of an empty group, so nobody can su to another account. sudo
+# is unaffected. Matches the rule's check: group=sugroup with use_uid.
+- name: Create the empty su group
+  ansible.builtin.group:
+    name: sugroup
+    system: true
+    state: present
+
+- name: Limit su to the su group
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/su
+    regexp: '^\s*auth\s+required\s+pam_wheel\.so'
+    line: "auth       required   pam_wheel.so use_uid group=sugroup"
+    insertafter: '^\s*auth\s+sufficient\s+pam_rootok\.so'
+    firstmatch: true
+
 # CIS: /tmp on its own mount with nodev,nosuid,noexec. A size-capped tmpfs
 # satisfies this on single-volume cloud images. The developer overlay
 # (EXC-DEV-003) relaxes noexec at provision time.
