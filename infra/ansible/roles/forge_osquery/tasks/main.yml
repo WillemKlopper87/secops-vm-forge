@@ -44,7 +44,9 @@
   notify: Restart osqueryd
 
 - name: Validate osquery config
-  ansible.builtin.command: osqueryd --flagfile=/etc/osquery/osquery.flags --config_check
+  # Own database: the running osqueryd holds the lock on the real one, which
+  # made a second run of this role fail.
+  ansible.builtin.command: osqueryd --flagfile=/etc/osquery/osquery.flags --config_check --database_path=/run/osquery-config-check.db
   changed_when: false
 
 - name: Enable osqueryd

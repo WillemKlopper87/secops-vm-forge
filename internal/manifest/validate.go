@@ -13,7 +13,12 @@ import (
 )
 
 // RFC 1123 label, lowercase only, 3–63 chars.
-var hostnameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,61}[a-z0-9]$`)
+var (
+	hostnameRE   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,61}[a-z0-9]$`)
+	refRE        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/#:-]{0,63}$`) // ticket and cost-center references
+	keyCommentRE = regexp.MustCompile(`^[A-Za-z0-9@._+-]{0,100}$`)
+	ruleIDRE     = regexp.MustCompile(`^xccdf_org\.ssgproject\.content_rule_[a-z0-9_]+$`)
+)
 
 // FieldError points at the offending field so UIs can highlight it.
 type FieldError struct {
@@ -94,16 +99,25 @@ func Validate(s Spec, c *catalog.Catalog) error {
 	}
 
 	if s.SSHPublicKey != "" {
-		if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(s.SSHPublicKey)); err != nil {
-			add("spec.sshPublicKey", "not a valid OpenSSH public key")
+		// One key on one line, comment limited to plain characters: the key is
+		// written to the VM and must not smuggle a second key or template text.
+		if _, comment, _, rest, err := ssh.ParseAuthorizedKey([]byte(s.SSHPublicKey)); err != nil ||
+			strings.ContainsAny(s.SSHPublicKey, "\r\n") || len(rest) != 0 || !keyCommentRE.MatchString(comment) {
+			add("spec.sshPublicKey", "must be one OpenSSH public key on one line (comment: letters, digits, @ . _ + -)")
 		}
 	}
 	if s.Role == "server" && s.TicketRef == "" {
 		add("spec.ticketRef", "required for server role")
 	}
+	if s.TicketRef != "" && !refRE.MatchString(s.TicketRef) {
+		add("spec.ticketRef", "1-64 characters: letters, digits and . _ / # : -")
+	}
+	if s.CostCenter != "" && !refRE.MatchString(s.CostCenter) {
+		add("spec.costCenter", "1-64 characters: letters, digits and . _ / # : -")
+	}
 	for i, e := range s.AdHocExceptions {
-		if e.RuleID == "" || len(strings.TrimSpace(e.Justification)) < 20 {
-			add(fmt.Sprintf("spec.adHocExceptions[%d]", i), "needs a ruleId and a justification of at least 20 characters")
+		if !ruleIDRE.MatchString(e.RuleID) || len(strings.TrimSpace(e.Justification)) < 20 {
+			add(fmt.Sprintf("spec.adHocExceptions[%d]", i), "needs a valid OpenSCAP ruleId and a justification of at least 20 characters")
 		}
 	}
 

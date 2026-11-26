@@ -96,7 +96,7 @@ roles:
         ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward]
       - id: EXC-DEV-002
         description: SSH AllowTcpForwarding=yes for Remote-SSH IDEs
-        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_tcp_forwarding]
+        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_forwarding]
       - id: EXC-DEV-003
         description: /tmp exec allowed for build toolchains (execve in /tmp audited)
         ruleIds: [xccdf_org.ssgproject.content_rule_mount_option_tmp_noexec]
@@ -111,7 +111,7 @@ roles:
     standingExceptions:
       - id: EXC-WKS-001
         description: SSH AllowTcpForwarding=local (RDP tunnel to 127.0.0.1:3389; remote forwards stay off)
-        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_tcp_forwarding]
+        ruleIds: [xccdf_org.ssgproject.content_rule_sshd_disable_forwarding]
 
 modules:
   - id: docker-ce

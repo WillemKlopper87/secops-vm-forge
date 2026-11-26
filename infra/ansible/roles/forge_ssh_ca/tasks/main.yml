@@ -39,6 +39,16 @@
       AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
   notify: Reload sshd
 
+# sshd -t needs its privilege separation directory, which socket-activated
+# sshd (Ubuntu 24.04) only creates on the first connection.
+- name: Ensure the sshd privilege separation directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Check sshd configuration
   ansible.builtin.command: sshd -t
   changed_when: false

@@ -1,9 +1,10 @@
 ---
 # Provision-time configuration, run ON the new VM by cloud-init from the
 # signed bundle:
-#   ansible-playbook -i localhost, -c local site.yml -e @/etc/forge/request.json
-# request.json is the resolved manifest, so `metadata`, `spec` and
-# `resolution` are top-level variables. Only ansible.builtin modules are used:
+#   ansible-playbook -i localhost, -c local site.yml -e @/etc/forge/ansible-vars.json
+# ansible-vars.json (bootstrap.AnsibleVars) holds only server-controlled fields
+# of the resolved manifest as `metadata`, `spec` and `resolution`; requester
+# free text never reaches Ansible, which would template it. Only ansible.builtin modules are used:
 # the image has ansible-core and no extra collections.
 - name: Forge provision-time configuration
   hosts: localhost

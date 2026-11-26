@@ -6,7 +6,10 @@
   ansible.builtin.assert:
     that:
       - forge_bundle_pubkey != 'REPLACE'
-      - forge_bundle_pubkey | b64decode | length == 32
+      - forge_bundle_pubkey is match('^[A-Za-z0-9+/]{43}=$')
+      # latin-1 maps each byte to one character; the default UTF-8 decode
+      # merges bytes and miscounts most keys.
+      - forge_bundle_pubkey | b64decode(encoding='latin-1') | length == 32
     fail_msg: forge_bundle_pubkey must be a base64 Ed25519 public key (32 bytes)
 
 - name: Check the agent binary exists on the runner

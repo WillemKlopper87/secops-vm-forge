@@ -293,7 +293,7 @@ func TestSSHCertOwnerOnlyAndReadyOnly(t *testing.T) {
 		t.Fatalf("non-owner (even secops) must not get a cert: %d", code)
 	}
 	code, res := e.do(t, devA, "POST", path, body)
-	if code != http.StatusOK || res["principal"] != "a-van-der-merwe" || signer.principal != "a-van-der-merwe" {
+	if code != http.StatusOK || res["principal"] != "a-van-der-merwe@"+id || signer.principal != "a-van-der-merwe@"+id {
 		t.Fatalf("owner: %d %v (signer saw %q)", code, res, signer.principal)
 	}
 }
@@ -323,5 +323,21 @@ func TestConcurrentSubmitsRespectQuota(t *testing.T) {
 	}
 	if auto != 3 || len(e.wf.started) != 8 {
 		t.Fatalf("%d of %d submissions auto-approved; want exactly 3 (the rest need security review)", auto, len(e.wf.started))
+	}
+}
+
+// A VM approved with ad-hoc CIS exceptions keeps them only for the approved
+// lease: its owner cannot extend it, SecOps can.
+func TestSecurityReviewLeaseNeedsSecOps(t *testing.T) {
+	e := newServer(t)
+	s := testutil.DevSpec()
+	s.AdHocExceptions = []manifest.ExceptionReq{{RuleID: "xccdf_org.ssgproject.content_rule_x", Justification: "needs raw sockets for the packet capture lab"}}
+	id := e.submit(t, devA, s)
+	path := "/api/v1/requests/" + id + "/lease"
+	if code, _ := e.do(t, devA, "POST", path, map[string]any{"days": 30}); code != http.StatusForbidden {
+		t.Fatalf("owner extended a security-review VM: %d", code)
+	}
+	if code, _ := e.do(t, secops, "POST", path, map[string]any{"days": 30}); code == http.StatusForbidden {
+		t.Fatalf("secops was refused: %d", code)
 	}
 }

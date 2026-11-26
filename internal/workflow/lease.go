@@ -37,7 +37,8 @@ var (
 // Lease reminds the owner before expiry, stops the VM at expiry, and destroys
 // it after a grace period unless extended. Extensions continue-as-new so
 // history stays small for VMs that live for years.
-// (Extension requests are policy-checked by forge-api before signalling.)
+// forge-api only lets owners extend VMs approved below security review
+// (SecOps extends those), and nextExpiry caps how far ahead any lease reaches.
 func Lease(ctx workflow.Context, in LeaseInput) error {
 	var a *activities.Activities
 	actx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
@@ -76,11 +77,7 @@ func Lease(ctx workflow.Context, in LeaseInput) error {
 			_ = workflow.ExecuteActivity(actx, a.SetStopped, r.Metadata.RequestID, false).Get(ctx, nil)
 			next.Stopped = false
 		}
-		base := in.ExpiresAt
-		if now := workflow.Now(ctx); now.After(base) {
-			base = now
-		}
-		next.ExpiresAt = base.Add(time.Duration(days) * 24 * time.Hour)
+		next.ExpiresAt = nextExpiry(in.ExpiresAt, workflow.Now(ctx), days, r.Spec.LeaseDays)
 		_ = workflow.ExecuteActivity(actx, a.NotifyOwner, r, "Lease extended: "+r.Spec.Hostname,
 			fmt.Sprintf("Extended by %d days by %s; new expiry %s", days, e.By, next.ExpiresAt.Format("2006-01-02"))).Get(ctx, nil)
 		return workflow.NewContinueAsNewError(ctx, Lease, next)
@@ -124,4 +121,27 @@ func newNonce() string {
 		panic(err)
 	}
 	return hex.EncodeToString(b[:])
+}
+
+// nextExpiry adds days to the lease (from now, if it already ran out) but
+// never sets the expiry further ahead than the lease length that was
+// approved: owners can keep renewing a VM they use, but cannot stack
+// extensions into a lease nobody approved, and an abandoned VM still ends.
+// It never shortens a lease.
+func nextExpiry(cur, now time.Time, days, approvedDays int) time.Time {
+	if approvedDays <= 0 {
+		approvedDays = MaxExtensionDay
+	}
+	base := cur
+	if now.After(base) {
+		base = now
+	}
+	next := base.Add(time.Duration(days) * 24 * time.Hour)
+	if limit := now.Add(time.Duration(approvedDays) * 24 * time.Hour); next.After(limit) {
+		next = limit
+	}
+	if next.Before(cur) {
+		next = cur
+	}
+	return next
 }

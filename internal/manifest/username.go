@@ -17,8 +17,8 @@ var reservedUsers = []string{
 // LinuxUsername derives the owner's VM account from their email, e.g.
 // "A.van.der.Merwe@corp.io" -> "a-van-der-merwe". The result is a valid,
 // portable Linux username (lowercase, starts with a letter, <= 32 chars).
-// The same value is the sole principal in the owner's SSH certificates, so
-// a certificate only works where an account of that name exists.
+// Different emails can map to the same name (a.lice@ and a-lice@), so the
+// username alone never authorizes a login: see CertPrincipal.
 func LinuxUsername(owner string) string {
 	local, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(owner)), "@")
 	u := strings.Trim(userUnsafe.ReplaceAllString(local, "-"), "-_")
@@ -33,3 +33,10 @@ func LinuxUsername(owner string) string {
 	}
 	return u
 }
+
+// CertPrincipal is the only principal in an SSH certificate Forge issues, and
+// the only line in /etc/ssh/auth_principals/<user> on that VM. Binding it to
+// the request ID means a certificate opens exactly one VM: two owners whose
+// emails map to the same username, or a leaked certificate, cannot reach any
+// other host.
+func CertPrincipal(linuxUser, requestID string) string { return linuxUser + "@" + requestID }

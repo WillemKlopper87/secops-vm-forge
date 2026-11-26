@@ -9,6 +9,10 @@ write_files:
     owner: root:root
     permissions: "0600"
     content: {{ y (json .Resolved) }}
+  - path: /etc/forge/ansible-vars.json
+    owner: root:root
+    permissions: "0600"
+    content: {{ y (ansibleVars .Resolved) }}
   - path: /etc/forge/callback-token
     owner: root:root
     permissions: "0600"
@@ -29,7 +33,7 @@ runcmd:
   - [ /usr/local/sbin/forge-agent, siem-meta, --request, /etc/forge/request.json, --restart-unit, rsyslog ]
   # 3. Role overlay + catalog modules from a signed, pinned bundle (pull model).
   - [ /usr/local/sbin/forge-agent, pull, --url, {{ y .BundleURL }}, --commit, {{ y .BundleCommit }}, --dest, /var/lib/forge/bundle ]
-  - [ sh, -c, "ansible-playbook -i localhost, -c local /var/lib/forge/bundle/site.yml -e @/etc/forge/request.json > /var/log/forge-ansible.log 2>&1; echo $? > /var/lib/forge/ansible.rc" ]
+  - [ sh, -c, "ansible-playbook -i localhost, -c local /var/lib/forge/bundle/site.yml -e @/etc/forge/ansible-vars.json > /var/log/forge-ansible.log 2>&1; echo $? > /var/lib/forge/ansible.rc" ]
   # 4. Provision-time software baseline (packages + executable SHA-256).
   - [ /usr/local/sbin/forge-agent, baseline, --out, /var/lib/forge/baseline.json ]
   # 5. OpenSCAP with the tailoring file baked into the image (image exceptions deselected). Non-zero exit only means some rules failed;

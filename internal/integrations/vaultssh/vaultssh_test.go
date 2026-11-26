@@ -65,11 +65,11 @@ func TestSign(t *testing.T) {
 	srv := fakeVault(t, "")
 	defer srv.Close()
 	s := &Signer{Addr: srv.URL, Mount: "ssh-client-signer", Role: "forge-user", Token: "vt"}
-	c, err := s.Sign(context.Background(), userKey(t), "a-van-der-merwe", true)
+	c, err := s.Sign(context.Background(), userKey(t), "a-van-der-merwe@req-20261125-abc123", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Principal != "a-van-der-merwe" || time.Until(c.ValidBefore) < 7*time.Hour || !strings.Contains(c.Certificate, "-cert-v01@openssh.com") {
+	if c.Principal != "a-van-der-merwe@req-20261125-abc123" || time.Until(c.ValidBefore) < 7*time.Hour || !strings.Contains(c.Certificate, "-cert-v01@openssh.com") {
 		t.Fatalf("cert = %+v", c)
 	}
 }
@@ -78,7 +78,7 @@ func TestRejectsOverbroadCertificates(t *testing.T) {
 	for _, mode := range []string{"principals", "extensions"} {
 		srv := fakeVault(t, mode)
 		s := &Signer{Addr: srv.URL, Mount: "ssh-client-signer", Role: "forge-user", Token: "vt"}
-		if _, err := s.Sign(context.Background(), userKey(t), "dev", false); err == nil {
+		if _, err := s.Sign(context.Background(), userKey(t), "dev@req-1", false); err == nil {
 			t.Errorf("%s: over-broad certificate accepted", mode)
 		}
 		srv.Close()
@@ -86,5 +86,16 @@ func TestRejectsOverbroadCertificates(t *testing.T) {
 	s := &Signer{Addr: "http://unused", Mount: "../sys", Role: "x"}
 	if _, err := s.Sign(context.Background(), userKey(t), "dev", false); err == nil {
 		t.Error("path traversal in mount accepted")
+	}
+}
+
+// Principals are "<user>@<request-id>" only: a bare username (valid on every
+// VM with that account) or a comma list (extra principals) never reaches Vault.
+func TestPrincipalBoundToOneVM(t *testing.T) {
+	s := &Signer{Addr: "http://unused", Mount: "ssh-client-signer", Role: "forge-user"}
+	for _, p := range []string{"alice", "alice@req-1,root", "alice@req-1 root", "Alice@req-1", "alice@other-1"} {
+		if _, err := s.Sign(context.Background(), userKey(t), p, false); err == nil || !strings.Contains(err.Error(), "principal") {
+			t.Errorf("principal %q: want a principal error, got %v", p, err)
+		}
 	}
 }

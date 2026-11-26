@@ -266,6 +266,11 @@ func (s *Server) ExtendLease(ctx context.Context, id Identity, requestID string,
 	if rec.Owner != id.Email && !id.Has(RoleSecOps) {
 		return problem(http.StatusForbidden, "only the owner can extend a lease")
 	}
+	// VMs approved through security review carry ad-hoc CIS exceptions that
+	// were accepted for the approved lease only: SecOps decides on more time.
+	if rec.Tier == manifest.TierSecurityReview && !id.Has(RoleSecOps) {
+		return problem(http.StatusForbidden, "this VM was approved with CIS exceptions; ask SecOps to extend its lease")
+	}
 	if days < 1 || days > workflow.MaxExtensionDay {
 		return problem(http.StatusBadRequest, "days must be 1-%d", workflow.MaxExtensionDay)
 	}
@@ -311,7 +316,7 @@ func (s *Server) IssueCert(ctx context.Context, id Identity, requestID, pubKey s
 	if st.State != workflow.StateReady {
 		return CertResult{}, problem(http.StatusConflict, "VM is not ready (state %s)", st.State)
 	}
-	principal := manifest.LinuxUsername(rec.Owner)
+	principal := manifest.CertPrincipal(manifest.LinuxUsername(rec.Owner), rec.RequestID)
 	c, err := s.SSH.Sign(ctx, pubKey, principal, vaultssh.PortForwardingFor(rec.Role))
 	if err != nil {
 		if strings.Contains(err.Error(), "public key") || strings.Contains(err.Error(), "RSA") {

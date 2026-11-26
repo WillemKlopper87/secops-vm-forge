@@ -11,10 +11,12 @@
     password: "!"
     comment: "{{ metadata.owner }} (Forge {{ metadata.requestId }})"
 
-- name: Allow the owner's certificate principal
+# Certificates are bound to this VM (manifest.CertPrincipal): a certificate
+# for the same username on another request does not log in here.
+- name: Allow the owner's certificate principal for this VM only
   ansible.builtin.copy:
     dest: "/etc/ssh/auth_principals/{{ forge_user }}"
-    content: "{{ forge_user }}\n"
+    content: "{{ forge_user }}@{{ metadata.requestId }}\n"
     owner: root
     group: root
     mode: "0644"

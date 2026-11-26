@@ -226,3 +226,32 @@ func TestOllamaStructuredRequest(t *testing.T) {
 		t.Fatal("unknown plan fields must be rejected")
 	}
 }
+
+// Requester text and model output are rendered into Ansible, which templates
+// strings: neither may carry Jinja or break out of a YAML line.
+func TestTemplateInjectionBlocked(t *testing.T) {
+	r := req()
+	r.Name = "Tool\n- name: pwn\n  ansible.builtin.shell: id"
+	if r.Validate() == nil {
+		t.Error("tool name with a newline was accepted")
+	}
+	r.Name = "Tool {{ lookup('pipe','id') }}"
+	if r.Validate() == nil {
+		t.Error("tool name with Jinja was accepted")
+	}
+	plans := map[string]func(*Plan){
+		"verify argv": func(p *Plan) { p.Verify.Argv = []string{"terraform", "{{ lookup('pipe','id') }}"} },
+		"download dest": func(p *Plan) {
+			p.Downloads[0].Dest = "/opt/{{lookup(dict(pipe=1).popitem()[0],'id')}}"
+		},
+		"link src": func(p *Plan) { p.Links[0].Src = "/opt/{%raw%}x" },
+		"expect":   func(p *Plan) { p.Verify.Expect = "1.9.8 {{x}}" },
+	}
+	for name, mut := range plans {
+		p := goodPlan()
+		mut(&p)
+		if f := pol.Check(req(), p); len(f.Errors) == 0 {
+			t.Errorf("%s: Jinja in the plan passed policy", name)
+		}
+	}
+}

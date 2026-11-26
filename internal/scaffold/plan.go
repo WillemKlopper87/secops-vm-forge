@@ -7,6 +7,7 @@
 package scaffold
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -48,8 +49,8 @@ func (r Request) Validate() error {
 	if !versionRE.MatchString(r.Version) {
 		errs = append(errs, errors.New("version must be an exact version like 1.9.8"))
 	}
-	if n := strings.TrimSpace(r.Name); n == "" || len(n) > 64 {
-		errs = append(errs, errors.New("name is required (max 64 chars)"))
+	if !toolName.MatchString(r.Name) {
+		errs = append(errs, errors.New("name is required: 1-64 letters, digits, spaces and . + _ ( ) / -"))
 	}
 	if u, err := url.Parse(r.Homepage); err != nil || u.Scheme != "https" || u.Host == "" {
 		errs = append(errs, errors.New("homepage must be an https URL"))
@@ -153,6 +154,35 @@ func cleanAbs(p string) (string, bool) {
 
 func under(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
 
+// toolName is what a catalog request's display name may contain: it is
+// written into generated YAML, so no newlines, quotes or template braces.
+var toolName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 .+_()/-]{0,63}$`)
+
+// planStrings returns every string value in the plan, at any depth.
+func planStrings(p Plan) []string {
+	b, _ := json.Marshal(p)
+	var v any
+	_ = json.Unmarshal(b, &v)
+	var out []string
+	var walk func(any)
+	walk = func(x any) {
+		switch t := x.(type) {
+		case string:
+			out = append(out, t)
+		case []any:
+			for _, e := range t {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range t {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return out
+}
+
 // Check applies policy to a plan for request r.
 func (pol Policy) Check(r Request, p Plan) Findings {
 	var f Findings
@@ -161,6 +191,13 @@ func (pol Policy) Check(r Request, p Plan) Findings {
 
 	if len(p.Downloads) == 0 && len(p.Packages.Debian) == 0 && len(p.Packages.RHEL) == 0 {
 		errf("plan installs nothing")
+	}
+	// The plan is rendered into Ansible, which templates every string it
+	// reads: no plan value may carry Jinja syntax, quoted or not.
+	for _, v := range planStrings(p) {
+		if strings.ContainsAny(v, "{}\r\n") {
+			errf("plan value %q contains template or control characters", v)
+		}
 	}
 	for _, pkgs := range [][]string{p.Packages.Debian, p.Packages.RHEL} {
 		for _, n := range pkgs {

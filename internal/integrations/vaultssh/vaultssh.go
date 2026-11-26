@@ -5,8 +5,9 @@
 // policy): run scripts/vault-ssh-ca.sh as a Vault admin.
 //
 // Images trust the CA via TrustedUserCAKeys and map principals with
-// AuthorizedPrincipalsFile; the only principal Forge requests is the owner's
-// VM username, so a certificate works only where that account exists.
+// AuthorizedPrincipalsFile; the only principal Forge requests is
+// manifest.CertPrincipal, "<user>@<request-id>", so a certificate logs in
+// to the owner's account on that one VM and nowhere else.
 package vaultssh
 
 import (
@@ -29,6 +30,10 @@ import (
 
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
+// principalRE matches manifest.CertPrincipal output. No commas: Vault reads
+// valid_principals as a comma-separated list.
+var principalRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}@req-[a-z0-9-]{1,64}$`)
+
 type Signer struct {
 	Addr  string // https://vault.internal:8200
 	Mount string // ssh-client-signer
@@ -50,6 +55,9 @@ type Cert struct {
 func (s *Signer) Sign(ctx context.Context, pubKey, principal string, portForwarding bool) (Cert, error) {
 	if !safeName.MatchString(s.Mount) || !safeName.MatchString(s.Role) {
 		return Cert{}, errors.New("vaultssh: invalid mount/role name")
+	}
+	if !principalRE.MatchString(principal) {
+		return Cert{}, fmt.Errorf("vaultssh: principal %q is not <user>@<request-id>", principal)
 	}
 	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pubKey)); err != nil {
 		return Cert{}, errors.New("vaultssh: not a valid OpenSSH public key")
@@ -129,6 +137,7 @@ type Issuer struct {
 
 func (i Issuer) Issue(ctx context.Context, r manifest.Resolved, vm activities.VMInfo) (activities.AccessInfo, error) {
 	user := r.Resolution.LinuxUser
+	principal := manifest.CertPrincipal(user, r.Metadata.RequestID)
 	jump := ""
 	if i.BastionFor != nil {
 		if b := i.BastionFor(r); b != "" {
@@ -137,7 +146,7 @@ func (i Issuer) Issue(ctx context.Context, r manifest.Resolved, vm activities.VM
 	}
 	info := activities.AccessInfo{
 		Method:    "ssh-cert",
-		Principal: user,
+		Principal: principal,
 		Detail:    fmt.Sprintf("ssh%s %s@%s (or: forgectl ssh %s)", jump, user, vm.FQDN, r.Metadata.RequestID),
 	}
 	if r.Spec.Role == "workstation" {
@@ -148,7 +157,7 @@ func (i Issuer) Issue(ctx context.Context, r manifest.Resolved, vm activities.VM
 		info.Detail = "no key on the request: run `forgectl ssh " + r.Metadata.RequestID + "` to get a certificate"
 		return info, nil
 	}
-	c, err := i.Signer.Sign(ctx, r.Spec.SSHPublicKey, user, PortForwardingFor(r.Spec.Role))
+	c, err := i.Signer.Sign(ctx, r.Spec.SSHPublicKey, principal, PortForwardingFor(r.Spec.Role))
 	if err != nil {
 		return activities.AccessInfo{}, err
 	}
