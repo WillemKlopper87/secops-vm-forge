@@ -2,8 +2,13 @@
 # Both listen on 127.0.0.1 only: forge-api and forge-worker run on the same
 # host (systemd units next to this file); nothing else needs to reach them.
 #
-#   POSTGRES_PASSWORD comes from /etc/forge/secrets.env (gen-secrets.sh):
+#   POSTGRES_PASSWORD and FORGE_GID come from /etc/forge/secrets.env
+#   (gen-secrets.sh); Temporal's certificates from gen-temporal-certs.sh:
 #   docker compose --env-file /etc/forge/secrets.env -f compose.yaml up -d
+#
+# Temporal requires a client certificate from the Forge CA (mutual TLS):
+# without it, anything able to reach port 7233 could signal workflows, for
+# example approve a request or release a quarantined VM.
 #
 # Images are pinned; move them on deliberately, after reading release notes.
 name: forge
@@ -40,10 +45,32 @@ services:
       POSTGRES_SEEDS: postgres
       POSTGRES_USER: forge
       POSTGRES_PWD: ${POSTGRES_PASSWORD:?}
+      # Mutual TLS on the frontend (Forge services) and between Temporal's
+      # own components; one server certificate for both.
+      TEMPORAL_TLS_REQUIRE_CLIENT_AUTH: "true"
+      TEMPORAL_TLS_SERVER_CERT: /tls/server.pem
+      TEMPORAL_TLS_SERVER_KEY: /tls/server.key
+      TEMPORAL_TLS_SERVER_CA_CERT: /tls/ca.pem
+      TEMPORAL_TLS_FRONTEND_CERT: /tls/server.pem
+      TEMPORAL_TLS_FRONTEND_KEY: /tls/server.key
+      TEMPORAL_TLS_CLIENT1_CA_CERT: /tls/ca.pem
+      TEMPORAL_TLS_CLIENT2_CA_CERT: /tls/ca.pem
+      TEMPORAL_TLS_INTERNODE_SERVER_NAME: temporal
+      TEMPORAL_TLS_FRONTEND_SERVER_NAME: temporal
+      # The setup script and health check use the Temporal CLI as "admin".
+      TEMPORAL_TLS_CA: /tls/ca.pem
+      TEMPORAL_TLS_CERT: /tls/admin.pem
+      TEMPORAL_TLS_KEY: /tls/admin.key
+      TEMPORAL_TLS_SERVER_NAME: temporal
+    # Read the 0640 root:forge keys as the host's forge group.
+    group_add:
+      - "${FORGE_GID:?run gen-secrets.sh after creating the forge group}"
+    volumes:
+      - ${TEMPORAL_TLS_DIR:-/etc/forge/temporal-tls}:/tls:ro
     ports:
       - "127.0.0.1:7233:7233"
     healthcheck:
-      test: ["CMD-SHELL", "tctl --address $$(hostname -i):7233 cluster health | grep -q SERVING"]
+      test: ["CMD-SHELL", "temporal operator cluster health --address $$(hostname -i):7233 | grep -q SERVING"]
       interval: 10s
       timeout: 10s
       retries: 30

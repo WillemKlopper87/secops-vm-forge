@@ -34,6 +34,11 @@ add FORGE_CALLBACK_KEY "$(openssl rand -hex 32)"
 add FORGE_SESSION_KEY "$(openssl rand -hex 32)"
 add POSTGRES_PASSWORD "$(openssl rand -hex 24)"
 pw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$OUT" | tail -1)
+# Not a secret: the forge group's ID, so the Temporal container can read its keys.
+gid=$(getent group "$GROUP" 2>/dev/null | cut -d: -f3 || true)
+if [ -n "$gid" ]; then
+  add FORGE_GID "$gid"
+fi
 add FORGE_DATABASE_URL "postgres://forge:${pw}@127.0.0.1:5432/forge?sslmode=disable"
 
 # Root owns it; the service group may read it (systemd reads it as root anyway).

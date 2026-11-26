@@ -97,7 +97,14 @@ func run(log *slog.Logger) error {
 		}
 	}
 
-	tc, err := client.Dial(client.Options{HostPort: config.Env("TEMPORAL_ADDRESS", client.DefaultHostPort)})
+	topts, mTLS, err := config.TemporalOptions()
+	if err != nil {
+		return err
+	}
+	if !mTLS {
+		log.Warn("Temporal connection without mutual TLS: anything that can reach it can signal workflows; set TEMPORAL_TLS_CA/CERT/KEY")
+	}
+	tc, err := client.Dial(topts)
 	if err != nil {
 		return err
 	}

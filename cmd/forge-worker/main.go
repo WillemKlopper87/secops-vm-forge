@@ -70,7 +70,14 @@ func run(log *slog.Logger) error {
 		return errors.New("FORGE_BACKEND must be dryrun or real")
 	}
 
-	tc, err := client.Dial(client.Options{HostPort: config.Env("TEMPORAL_ADDRESS", client.DefaultHostPort)})
+	topts, mTLS, err := config.TemporalOptions()
+	if err != nil {
+		return err
+	}
+	if !mTLS {
+		log.Warn("Temporal connection without mutual TLS: anything that can reach it can signal workflows; set TEMPORAL_TLS_CA/CERT/KEY")
+	}
+	tc, err := client.Dial(topts)
 	if err != nil {
 		return err
 	}

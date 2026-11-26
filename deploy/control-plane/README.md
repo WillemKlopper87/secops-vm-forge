@@ -9,14 +9,15 @@ forge-worker as systemd services, and Caddy in front for TLS.
  VMs (callbacks) ──HTTPS───┤
                       Caddy :443 ──► forge-api 127.0.0.1:8080 ──┐
                                      forge-worker ─────────────┤
-                                                   Temporal 127.0.0.1:7233
+                                                   Temporal 127.0.0.1:7233 (mutual TLS)
                                                    Postgres 127.0.0.1:5432
 ```
 
 | File | Goes to | What it is |
 |---|---|---|
-| `compose.yaml` | `/opt/forge/deploy/control-plane/` | Postgres 16 and Temporal 1.26, loopback only |
+| `compose.yaml` | `/opt/forge/deploy/control-plane/` | Postgres 16 and Temporal 1.26, loopback only; Temporal requires client certificates |
 | `gen-secrets.sh` | run once | Generates callback key, session key, database password and URL into `/etc/forge/secrets.env` |
+| `gen-temporal-certs.sh` | run once | Private CA plus server and client certificates for Temporal, in `/etc/forge/temporal-tls` |
 | `forge.env.example` | `/etc/forge/forge.env` | Settings both services share |
 | `api.env.example` | `/etc/forge/api.env` | Portal, OIDC, quota, Vault |
 | `worker.env.example` | `/etc/forge/worker.env` | Backend mode and worker config path |
@@ -41,8 +42,10 @@ sudo install -d -o root -g forge -m 0750 /etc/forge
 sudo git clone <repo> /opt/forge && cd /opt/forge
 make build                                   # bin/forge-api, bin/forge-worker, ...
 
-# 2. Secrets (keeps existing values; never prints them)
+# 2. Secrets and Temporal certificates (both keep existing values; never print secrets)
 sudo deploy/control-plane/gen-secrets.sh
+sudo deploy/control-plane/gen-temporal-certs.sh
+#    then move /etc/forge/temporal-tls/ca.key to your secret store and delete it from the host
 #    then add the secrets from the team requests to /etc/forge/secrets.env:
 #    FORGE_OIDC_CLIENT_SECRET, VAULT_TOKEN, FALCON_CLIENT_ID, FALCON_CLIENT_SECRET, SIEM_TOKEN
 
@@ -105,8 +108,21 @@ real database: its image IDs are placeholders.
   requests, audit events, Temporal history); test a restore during the pilot.
 - Updates: `git pull`, `make build`, `systemctl restart forge-worker forge-api`.
   Running workflows continue across restarts (Temporal).
+- Temporal certificates last 2 years. To renew, move the old files aside,
+  put `ca.key` back, run `gen-temporal-certs.sh`, then restart the compose
+  stack and both services.
 - Keys: rotating `FORGE_CALLBACK_KEY` invalidates callbacks of VMs being
   built at that moment; rotating `FORGE_SESSION_KEY` signs everyone out.
+
+## Why Temporal needs certificates
+
+Temporal has no login of its own: any client that can connect may signal a
+workflow, which in Forge means approving a request or releasing a
+quarantined VM. Its port is bound to loopback, and on top of that the
+server requires a client certificate from the Forge CA. forge-api and
+forge-worker each have their own; a service with only part of the TLS
+settings refuses to start rather than fall back to plaintext, and one with
+none logs a warning.
 
 One host means no high availability: while it is down no new requests are
 accepted, and running VMs are unaffected. Session revocations are kept in
