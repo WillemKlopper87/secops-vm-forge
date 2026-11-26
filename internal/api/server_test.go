@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,6 +31,7 @@ type fakeWF struct {
 	started []manifest.Resolved
 	signals []string
 	states  map[string]workflow.State
+	failSig int // the next failSig Signal calls fail (outage)
 }
 
 func (f *fakeWF) Start(_ context.Context, r manifest.Resolved) error {
@@ -53,6 +55,10 @@ func (f *fakeWF) Status(_ context.Context, id string) (workflow.Status, error) {
 func (f *fakeWF) Signal(_ context.Context, id, sig string, _ any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failSig > 0 {
+		f.failSig--
+		return errors.New("temporal unavailable")
+	}
 	f.signals = append(f.signals, id+":"+sig)
 	return nil
 }
@@ -114,6 +120,7 @@ func (e env) do(t *testing.T, w who, method, path string, body any, hdr ...strin
 	t.Helper()
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, e.ts.URL+path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
 	if w.user != "" {
 		req.Header.Set("X-Forge-Dev-User", w.user)
 		req.Header.Set("X-Forge-Dev-Roles", w.roles)
@@ -339,5 +346,70 @@ func TestSecurityReviewLeaseNeedsSecOps(t *testing.T) {
 	}
 	if code, _ := e.do(t, secops, "POST", path, map[string]any{"days": 30}); code == http.StatusForbidden {
 		t.Fatalf("secops was refused: %d", code)
+	}
+}
+
+// Dev mode trusts headers and a default user, so a web page the developer
+// visits must not be able to drive the local API.
+func TestDevModeRefusesCrossSite(t *testing.T) {
+	e := newServer(t)
+	spec := testutil.DevSpec()
+	cases := []struct {
+		name string
+		hdr  []string
+		want int
+	}{
+		{"cross-site fetch", []string{"Sec-Fetch-Site", "cross-site"}, http.StatusForbidden},
+		{"foreign Origin", []string{"Origin", "https://evil.example"}, http.StatusForbidden},
+		{"DNS rebinding Host", []string{"Host", "evil.example"}, http.StatusUnauthorized},
+		{"text/plain form post", []string{"Content-Type", "text/plain", "X-Forge-Dev-User", devA.user}, http.StatusUnsupportedMediaType},
+	}
+	for _, c := range cases {
+		b, _ := json.Marshal(spec)
+		req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/requests/preview", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		for i := 0; i+1 < len(c.hdr); i += 2 {
+			if c.hdr[i] == "Host" {
+				req.Host = c.hdr[i+1]
+			} else {
+				req.Header.Set(c.hdr[i], c.hdr[i+1])
+			}
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: %d, want %d", c.name, resp.StatusCode, c.want)
+		}
+	}
+	// Same-origin browser requests and plain API clients still work.
+	if code, _ := e.do(t, devA, "POST", "/api/v1/requests/preview", spec, "Sec-Fetch-Site", "same-origin", "Origin", e.ts.URL); code != http.StatusOK {
+		t.Errorf("same-origin request refused: %d", code)
+	}
+}
+
+// A callback that hits our own outage must not burn the host's single-use
+// token: the retry is accepted, and only then is the token spent.
+func TestCallbackRetryAfterOutage(t *testing.T) {
+	e := newServer(t)
+	id := e.submit(t, devA, testutil.DevSpec())
+	body := api.CallbackBody{
+		ARFB64:      base64.StdEncoding.EncodeToString([]byte("<x/>")),
+		BaselineB64: base64.StdEncoding.EncodeToString([]byte("{}")),
+	}
+	tok, _ := callbacktoken.Issue(key, id, time.Hour, time.Now())
+	e.wf.mu.Lock()
+	e.wf.failSig = 1
+	e.wf.mu.Unlock()
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusInternalServerError {
+		t.Fatalf("callback during outage: %d", code)
+	}
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusAccepted {
+		t.Fatalf("retry after outage: %d", code)
+	}
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusConflict {
+		t.Fatalf("replay after delivery: %d", code)
 	}
 }

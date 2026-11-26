@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -270,17 +271,25 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.Artifacts.Put(ctx, id, "arf.xml", bytes.NewReader(arf)); err != nil {
+	// Nothing reached the workflow yet: give the token back so the host's
+	// retry is accepted instead of the VM being quarantined for our outage.
+	fail := func(err error) {
+		if rerr := s.Store.ReleaseCallback(context.WithoutCancel(ctx), id); rerr != nil {
+			s.Log.Error("release callback", "request", id, "err", rerr)
+		}
 		s.internal(w, err)
+	}
+	if err := s.Artifacts.Put(ctx, id, "arf.xml", bytes.NewReader(arf)); err != nil {
+		fail(err)
 		return
 	}
 	if err := s.Artifacts.Put(ctx, id, "baseline.json", bytes.NewReader(baseline)); err != nil {
-		s.internal(w, err)
+		fail(err)
 		return
 	}
 	if err := s.Workflows.Signal(ctx, id, workflow.SignalCallback,
 		activities.HostCallback{AnsibleRC: body.AnsibleRC, BaselineSHA256: body.BaselineSHA}); err != nil {
-		s.internal(w, err)
+		fail(err)
 		return
 	}
 	s.Log.Info("host callback", "request", id, "ansibleRc", body.AnsibleRC, "remote", r.RemoteAddr)
@@ -302,6 +311,12 @@ func (s *Server) internal(w http.ResponseWriter, err error) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	// A cross-site form or fetch without a CORS preflight cannot send this
+	// content type, so JSON endpoints are not reachable as "simple" requests.
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		writeErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return false
+	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {

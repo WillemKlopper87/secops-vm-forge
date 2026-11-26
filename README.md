@@ -164,8 +164,12 @@ device authorization grant. Emit a `groups` claim; Forge maps groups by prefix:
 | `forge-users` | requester without a team |
 | `forge-catalog` | catalog maintainer: export "missing tool" specs, set their status |
 
-Users in no Forge group are refused at login. See `cmd/forge-api/main.go` for
-the environment variables.
+Users in no Forge group are refused at login, and so are addresses outside
+`FORGE_OIDC_EMAIL_DOMAINS` (required, e.g. `corp.io`): Forge keys identities on
+email, so only your own verified domains may sign in. Sessions last
+`FORGE_SESSION_TTL` (default 1h, so group changes apply within the hour; the
+IdP's single sign-on makes re-login silent), and logout revokes the session
+on the server. See `cmd/forge-api/main.go` for all environment variables.
 
 To look at the portal without Temporal or an IdP (seeded demo data):
 
@@ -176,6 +180,8 @@ FORGE_DEMO_ADDR=127.0.0.1:8099 FORGE_DEV_USER=you@corp.io go test ./internal/api
 ## Security notes
 
 - Dev mode trusts identity headers and only binds to loopback. Never deploy it.
+  It also refuses non-loopback `Host` headers and cross-site writes, so a web
+  page you visit cannot drive the local API.
 - Callback tokens never enter workflow history; they are minted inside the
   activity from `FORGE_CALLBACK_KEY`. They are, however, in VM user-data,
   readable via instance metadata to anyone on the host until used (2 h TTL,

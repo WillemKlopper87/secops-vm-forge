@@ -81,6 +81,9 @@ type Store interface {
 	List(ctx context.Context, f Filter) ([]Record, error) // newest first
 	Usage(ctx context.Context, owner string) (vms, vcpu int, err error)
 	ConsumeCallback(ctx context.Context, requestID string) error
+	// ReleaseCallback undoes ConsumeCallback when the callback could not be
+	// delivered (artifacts or signal failed), so the host's retry is accepted.
+	ReleaseCallback(ctx context.Context, requestID string) error
 	// Deactivate frees the hostname and quota. Idempotent.
 	Deactivate(ctx context.Context, requestID, reason string) error
 	Audit(ctx context.Context, e AuditEvent) error
@@ -273,6 +276,13 @@ func (m *Memory) ConsumeCallback(_ context.Context, id string) error {
 		return ErrCallbackUsed
 	}
 	m.callbacks[id] = true
+	return nil
+}
+
+func (m *Memory) ReleaseCallback(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.callbacks, id)
 	return nil
 }
 

@@ -2,7 +2,9 @@ package api
 
 import (
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -106,12 +108,20 @@ func (g GroupMapping) Apply(id *Identity, groups []string) error {
 
 // DevAuth trusts X-Forge-Dev-User / -Roles / -Teams headers (falling back to
 // DefaultUser so a local browser works). cmd/forge-api only enables it on a
-// loopback address. No CSRF protection: never deploy it.
+// loopback address. Never deploy it. Because any web page the developer
+// visits can send requests to localhost, it refuses a non-loopback Host (DNS
+// rebinding) and state-changing requests from another site.
 type DevAuth struct {
 	DefaultUser string
 }
 
 func (d DevAuth) Identify(r *http.Request) (Identity, error) {
+	if !loopbackHost(r.Host) {
+		return Identity{}, ErrUnauthenticated
+	}
+	if !safeMethod(r.Method) && !sameOrigin(r) {
+		return Identity{}, ErrCSRF
+	}
 	user := r.Header.Get("X-Forge-Dev-User")
 	if user == "" {
 		user = d.DefaultUser
@@ -142,3 +152,38 @@ func (d DevAuth) Identify(r *http.Request) (Identity, error) {
 }
 
 func (DevAuth) CSRFToken(*http.Request) string { return "" }
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
+}
+
+// loopbackHost reports whether a Host header names this machine.
+func loopbackHost(host string) bool {
+	h := host
+	if hh, _, err := net.SplitHostPort(host); err == nil {
+		h = hh
+	}
+	h = strings.Trim(h, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// sameOrigin rejects requests a browser marks as coming from another site.
+// Non-browser clients (curl, forgectl, tests) send neither header.
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || !strings.EqualFold(u.Host, r.Host) {
+			return false
+		}
+	}
+	return true
+}

@@ -14,7 +14,9 @@
 //	FORGE_DEV_MODE=1          header/default-user auth, loopback only (FORGE_DEV_USER)
 //	FORGE_OIDC_ISSUER, FORGE_OIDC_CLIENT_ID, FORGE_OIDC_CLIENT_SECRET, FORGE_PUBLIC_URL,
 //	FORGE_SESSION_KEY (hex, >= 32 bytes), optional FORGE_OIDC_CLI_CLIENT_ID,
-//	FORGE_OIDC_GROUPS_CLAIM (groups), FORGE_OIDC_EMAIL_CLAIM (email), FORGE_GROUP_PREFIX (forge-)
+//	FORGE_OIDC_EMAIL_DOMAINS (comma list of domains allowed to sign in, e.g. corp.io),
+//	FORGE_OIDC_GROUPS_CLAIM (groups), FORGE_OIDC_EMAIL_CLAIM (email), FORGE_GROUP_PREFIX (forge-),
+//	FORGE_SESSION_TTL (1h; group changes in the IdP apply within it)
 //
 // Optional: VAULT_ADDR, VAULT_TOKEN, VAULT_SSH_MOUNT, VAULT_SSH_ROLE enable SSH certificate renewal.
 package main
@@ -29,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -150,7 +153,15 @@ func authenticator(ctx context.Context, log *slog.Logger, listen string) (api.Au
 	if err != nil || len(sk) < 32 {
 		return nil, errors.New("FORGE_SESSION_KEY must be >= 32 bytes of hex (openssl rand -hex 32), or set FORGE_DEV_MODE=1")
 	}
-	for _, k := range []string{"FORGE_OIDC_ISSUER", "FORGE_OIDC_CLIENT_ID", "FORGE_OIDC_CLIENT_SECRET", "FORGE_PUBLIC_URL"} {
+	ttl := time.Hour
+	if v := os.Getenv("FORGE_SESSION_TTL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 5*time.Minute || d > 12*time.Hour {
+			return nil, errors.New("FORGE_SESSION_TTL must be a duration between 5m and 12h")
+		}
+		ttl = d
+	}
+	for _, k := range []string{"FORGE_OIDC_ISSUER", "FORGE_OIDC_CLIENT_ID", "FORGE_OIDC_CLIENT_SECRET", "FORGE_PUBLIC_URL", "FORGE_OIDC_EMAIL_DOMAINS"} {
 		if os.Getenv(k) == "" {
 			return nil, errors.New(k + " is required for OIDC (or set FORGE_DEV_MODE=1)")
 		}
@@ -162,6 +173,8 @@ func authenticator(ctx context.Context, log *slog.Logger, listen string) (api.Au
 		CLIClientID:     os.Getenv("FORGE_OIDC_CLI_CLIENT_ID"),
 		PublicURL:       os.Getenv("FORGE_PUBLIC_URL"),
 		SessionKey:      sk,
+		SessionTTL:      ttl,
+		EmailDomains:    strings.Split(os.Getenv("FORGE_OIDC_EMAIL_DOMAINS"), ","),
 		GroupsClaim:     config.Env("FORGE_OIDC_GROUPS_CLAIM", "groups"),
 		EmailClaim:      config.Env("FORGE_OIDC_EMAIL_CLAIM", "email"),
 		Groups:          api.GroupMapping{Prefix: config.Env("FORGE_GROUP_PREFIX", "forge-")},

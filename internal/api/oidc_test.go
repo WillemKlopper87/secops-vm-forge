@@ -114,6 +114,7 @@ func oidcServer(t *testing.T) (*httptest.Server, *fakeIdP, *http.Client) {
 	auth, err := api.NewOIDC(context.Background(), api.OIDCConfig{
 		Issuer: idp.srv.URL, WebClientID: "forge-web", WebClientSecret: "s3cret", CLIClientID: "forgectl",
 		PublicURL: ts.URL, SessionKey: bytes.Repeat([]byte{7}, 32), Groups: api.GroupMapping{Prefix: "forge-"},
+		EmailDomains: []string{"corp.io"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +198,30 @@ func TestBrowserLoginSessionAndCSRF(t *testing.T) {
 		t.Fatalf("cookie POST with CSRF: %d", code)
 	}
 
+	// Logout ends the session on the server: a copy of the cookie taken
+	// before logout no longer works.
+	{
+		u, _ := url.Parse(ts.URL)
+		var stolen *http.Cookie
+		for _, ck := range c.Jar.Cookies(u) {
+			if strings.Contains(ck.Name, "forge_session") {
+				stolen = ck
+			}
+		}
+		form := url.Values{"csrf_token": {string(m[1])}}
+		req, _ := http.NewRequest("POST", ts.URL+"/auth/logout", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if r, err := c.Do(req); err != nil || r.StatusCode >= 400 {
+			t.Fatalf("logout: %v %v", r, err)
+		}
+		replay, _ := http.NewRequest("GET", ts.URL+"/api/v1/me", nil)
+		replay.AddCookie(stolen)
+		if r, _ := ts.Client().Do(replay); r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("session cookie still valid after logout: %d", r.StatusCode)
+		}
+		login(t, ts, idp, c, "/") // sign back in for the checks below
+	}
+
 	// Tampered session cookie is rejected.
 	u, _ := url.Parse(ts.URL)
 	for _, ck := range c.Jar.Cookies(u) {
@@ -250,6 +275,8 @@ func TestBearerTokens(t *testing.T) {
 		{"expired", map[string]any{"exp": time.Now().Add(-time.Minute).Unix()}, http.StatusUnauthorized},
 		{"wrong issuer", map[string]any{"iss": "https://evil.example"}, http.StatusUnauthorized},
 		{"unverified email", map[string]any{"email_verified": false}, http.StatusUnauthorized},
+		{"email outside allowed domains", map[string]any{"email": "a.van.der.merwe@partner.example"}, http.StatusUnauthorized},
+		{"look-alike domain", map[string]any{"email": "a@evilcorp.io"}, http.StatusUnauthorized},
 		{"no forge groups", map[string]any{"groups": []string{"staff"}}, http.StatusForbidden},
 	}
 	for _, tc := range cases {
@@ -261,6 +288,7 @@ func TestBearerTokens(t *testing.T) {
 	spec, _ := json.Marshal(testutil.DevSpec())
 	req, _ := http.NewRequest("POST", ts.URL+"/api/v1/requests/preview", bytes.NewReader(spec))
 	req.Header.Set("Authorization", "Bearer "+idp.token(t, map[string]any{"aud": "forgectl"}))
+	req.Header.Set("Content-Type", "application/json")
 	if r, _ := c.Do(req); r.StatusCode != http.StatusOK {
 		t.Fatalf("bearer POST: %d", r.StatusCode)
 	}

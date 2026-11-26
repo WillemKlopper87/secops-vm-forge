@@ -68,6 +68,16 @@ func contract(t *testing.T, s Store, prefix string) {
 	if err := s.ConsumeCallback(ctx, "req-nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown callback: %v", err)
 	}
+	// Released after a failed delivery: usable once more, then spent again.
+	if err := s.ReleaseCallback(ctx, id(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConsumeCallback(ctx, id(1)); err != nil {
+		t.Fatalf("consume after release: %v", err)
+	}
+	if err := s.ConsumeCallback(ctx, id(1)); !errors.Is(err, ErrCallbackUsed) {
+		t.Fatalf("second consume after release: %v", err)
+	}
 
 	// Deactivation frees hostname and quota; idempotent.
 	must(s.Deactivate(ctx, id(1), "destroyed"))

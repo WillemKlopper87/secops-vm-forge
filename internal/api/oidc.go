@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -26,13 +27,17 @@ type OIDCConfig struct {
 	Issuer          string
 	WebClientID     string
 	WebClientSecret string
-	CLIClientID     string // optional: also accept ID tokens issued to forgectl
-	PublicURL       string // https://forge.internal.corp
-	SessionKey      []byte // >= 32 bytes; signs session and login cookies
-	SessionTTL      time.Duration
-	EmailClaim      string // default "email"
-	GroupsClaim     string // default "groups"
-	Groups          GroupMapping
+	CLIClientID     string        // optional: also accept ID tokens issued to forgectl
+	PublicURL       string        // https://forge.internal.corp
+	SessionKey      []byte        // >= 32 bytes; signs session and login cookies
+	SessionTTL      time.Duration // default 1h: group changes in the IdP apply within it
+	EmailClaim      string        // default "email"
+	// EmailDomains are the domains whose addresses may sign in (required).
+	// Identities are keyed on email, so an address the IdP did not verify
+	// for our tenant must never be accepted.
+	EmailDomains []string
+	GroupsClaim  string // default "groups"
+	Groups       GroupMapping
 }
 
 type OIDCAuth struct {
@@ -40,6 +45,12 @@ type OIDCAuth struct {
 	verifier *oidc.IDTokenVerifier
 	oauth    oauth2.Config
 	Now      func() time.Time
+
+	// revoked holds session IDs ended by logout until they would expire.
+	// In memory: enough for one forge-api instance (the pilot); several
+	// instances would need it in the shared store.
+	revokedMu sync.Mutex
+	revoked   map[string]int64
 }
 
 const (
@@ -57,7 +68,13 @@ func NewOIDC(ctx context.Context, cfg OIDCConfig) (*OIDCAuth, error) {
 		}
 	}
 	if cfg.SessionTTL == 0 {
-		cfg.SessionTTL = 8 * time.Hour
+		cfg.SessionTTL = time.Hour
+	}
+	if len(cfg.EmailDomains) == 0 {
+		return nil, errors.New("oidc: set the email domains allowed to sign in")
+	}
+	for i, d := range cfg.EmailDomains {
+		cfg.EmailDomains[i] = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
 	}
 	if cfg.EmailClaim == "" {
 		cfg.EmailClaim = "email"
@@ -156,7 +173,7 @@ func (a *OIDCAuth) Identify(r *http.Request) (Identity, error) {
 		return Identity{}, ErrUnauthenticated
 	}
 	var s session
-	if err := a.verify(c.Value, &s); err != nil || a.Now().Unix() > s.Exp {
+	if err := a.verify(c.Value, &s); err != nil || a.Now().Unix() > s.Exp || a.isRevoked(s.SID) {
 		return Identity{}, ErrUnauthenticated
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -217,7 +234,33 @@ func (a *OIDCAuth) claims(tok *oidc.IDToken) (idClaims, error) {
 		return c, fmt.Errorf("oidc: token has no %q claim", a.cfg.EmailClaim)
 	}
 	c.email = strings.ToLower(c.email)
+	_, domain, _ := strings.Cut(c.email, "@")
+	if !slices.Contains(a.cfg.EmailDomains, domain) {
+		return c, fmt.Errorf("oidc: %s is not an allowed sign-in domain", domain)
+	}
 	return c, nil
+}
+
+func (a *OIDCAuth) isRevoked(sid string) bool {
+	a.revokedMu.Lock()
+	defer a.revokedMu.Unlock()
+	_, ok := a.revoked[sid]
+	return ok
+}
+
+func (a *OIDCAuth) revoke(sid string, exp int64) {
+	a.revokedMu.Lock()
+	defer a.revokedMu.Unlock()
+	if a.revoked == nil {
+		a.revoked = map[string]int64{}
+	}
+	now := a.Now().Unix()
+	for k, e := range a.revoked {
+		if e < now {
+			delete(a.revoked, k)
+		}
+	}
+	a.revoked[sid] = exp
 }
 
 func (a *OIDCAuth) audienceOK(tok *oidc.IDToken) bool {
@@ -356,6 +399,13 @@ func (a *OIDCAuth) logout(w http.ResponseWriter, r *http.Request) {
 	if _, err := a.Identify(r); errors.Is(err, ErrCSRF) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
+	}
+	// End the session on the server too, so a copied cookie stops working.
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		var s session
+		if a.verify(c.Value, &s) == nil {
+			a.revoke(s.SID, s.Exp)
+		}
 	}
 	setCookie(w, sessionCookie, "", -1)
 	http.Redirect(w, r, "/", http.StatusFound)

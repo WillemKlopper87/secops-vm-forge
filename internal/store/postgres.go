@@ -285,6 +285,11 @@ func (p *Postgres) Usage(ctx context.Context, owner string) (int, int, error) {
 	return vms, vcpu, err
 }
 
+func (p *Postgres) ReleaseCallback(ctx context.Context, id string) error {
+	_, err := p.Pool.Exec(ctx, `UPDATE requests SET callback_used_at = NULL WHERE request_id = $1`, id)
+	return err
+}
+
 // ConsumeCallback is a single atomic UPDATE, so concurrent replays can't both win.
 func (p *Postgres) ConsumeCallback(ctx context.Context, id string) error {
 	tag, err := p.Pool.Exec(ctx, `UPDATE requests SET callback_used_at = now() WHERE request_id = $1 AND callback_used_at IS NULL`, id)
