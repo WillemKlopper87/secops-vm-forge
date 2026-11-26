@@ -1,0 +1,36 @@
+# Forge portal and REST API. See deploy/control-plane/README.md.
+[Unit]
+Description=SecOps VM Forge API and portal
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+User=forge
+Group=forge
+EnvironmentFile=/etc/forge/forge.env
+EnvironmentFile=/etc/forge/api.env
+EnvironmentFile=/etc/forge/secrets.env
+ExecStart=/opt/forge/bin/forge-api
+Restart=on-failure
+RestartSec=5s
+
+# Hardening: the API only needs its artifact directory and the network.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/forge/artifacts
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

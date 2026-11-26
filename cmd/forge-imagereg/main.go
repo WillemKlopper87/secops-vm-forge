@@ -8,6 +8,7 @@
 //	                        -manifest packer-manifest.json -build rocky-9 -arf build/rocky-9/arf.xml \
 //	                        -images catalog/images.yaml -version 2026.12.1 -ssg-version 0.1.79
 //	(register writes to Postgres instead of -images when FORGE_DATABASE_URL is set)
+//	forge-imagereg import   -catalog catalog.yaml -images catalog/images.yaml   (into FORGE_DATABASE_URL)
 package main
 
 import (
@@ -31,7 +32,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: forge-imagereg builds|tailor|gate|register [flags]")
+		fmt.Fprintln(os.Stderr, "usage: forge-imagereg builds|tailor|gate|register|import [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -44,6 +45,8 @@ func main() {
 		err = cmdGate(os.Args[2:])
 	case "register":
 		err = cmdRegister(os.Args[2:])
+	case "import":
+		err = cmdImport(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -316,5 +319,64 @@ func cmdRegister(args []string) error {
 		return err
 	}
 	fmt.Printf("registered %s %s -> %s (%.1f%%)\n", *distro, *target, ref, img.OSCAPScore)
+	return nil
+}
+
+// ---- import ------------------------------------------------------------------
+
+// cmdImport loads a reviewed registry file (what register writes when there
+// is no database) into Postgres. Entries already present (same ref) are
+// skipped, so it can be re-run. It does not re-score: use it only for files
+// that register produced or that were reviewed, never for placeholders in a
+// production database.
+func cmdImport(args []string) error {
+	fs := flag.NewFlagSet("import", flag.ExitOnError)
+	catPath := fs.String("catalog", "catalog/catalog.yaml", "catalog file")
+	images := fs.String("images", "catalog/images.yaml", "registry file to import")
+	fs.Parse(args)
+
+	url := os.Getenv("FORGE_DATABASE_URL")
+	if url == "" {
+		return errors.New("import: set FORGE_DATABASE_URL")
+	}
+	cat, err := catalog.Load(*catPath)
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(*images)
+	if err != nil {
+		return err
+	}
+	reg, err := imagereg.ParseStatic(b)
+	if err != nil {
+		return err
+	}
+	all := reg.Images()
+	for _, img := range all {
+		if cat.Distro(img.Distro) == nil || cat.Target(img.Target) == nil || img.Ref == "" || img.Version == "" {
+			return fmt.Errorf("import: %q is not a valid entry for this catalog (distro %q, target %q)", img.Ref, img.Distro, img.Target)
+		}
+	}
+	ctx := context.Background()
+	pg, err := store.OpenPostgres(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pg.Close()
+	if err := pg.Migrate(ctx); err != nil {
+		return err
+	}
+	added := 0
+	for _, img := range all {
+		ok, err := pg.ImportImage(ctx, img)
+		if err != nil {
+			return err
+		}
+		if ok {
+			added++
+			fmt.Printf("imported %s %s %s\n", img.Distro, img.Target, img.Ref)
+		}
+	}
+	fmt.Printf("%d imported, %d already registered\n", added, len(all)-added)
 	return nil
 }

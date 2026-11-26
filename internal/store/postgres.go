@@ -371,6 +371,19 @@ func (p *Postgres) Latest(ctx context.Context, distro, target string) (imagereg.
 	return i, err
 }
 
+// ImportImage adds i unless an image with the same ref is already registered,
+// and reports whether it was added. Used to load a reviewed images.yaml.
+func (p *Postgres) ImportImage(ctx context.Context, i imagereg.Image) (bool, error) {
+	tag, err := p.Pool.Exec(ctx, `INSERT INTO images (ref, distro, target, version, built_at, oscap_score, oscap_evaluated,
+		ssg_version, build_run_id, source_image, deprecated) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		ON CONFLICT (ref) DO NOTHING`,
+		i.Ref, i.Distro, i.Target, i.Version, i.BuiltAt, i.OSCAPScore, i.OSCAPEvaluated, i.SSGVersion, i.BuildRunID, i.SourceImage, i.Deprecated)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (p *Postgres) RegisterImage(ctx context.Context, i imagereg.Image) error {
 	_, err := p.Pool.Exec(ctx, `INSERT INTO images (ref, distro, target, version, built_at, oscap_score, oscap_evaluated,
 		ssg_version, build_run_id, source_image) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,

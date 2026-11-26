@@ -1,0 +1,52 @@
+# Postgres and Temporal for the Forge control plane, on one host.
+# Both listen on 127.0.0.1 only: forge-api and forge-worker run on the same
+# host (systemd units next to this file); nothing else needs to reach them.
+#
+#   POSTGRES_PASSWORD comes from /etc/forge/secrets.env (gen-secrets.sh):
+#   docker compose --env-file /etc/forge/secrets.env -f compose.yaml up -d
+#
+# Images are pinned; move them on deliberately, after reading release notes.
+name: forge
+
+services:
+  postgres:
+    image: postgres:16.15-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run gen-secrets.sh and pass --env-file /etc/forge/secrets.env}
+      POSTGRES_DB: forge
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forge -d forge"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Temporal server with its schema created on first start (databases
+  # "temporal" and "temporal_visibility" in the same Postgres).
+  temporal:
+    image: temporalio/auto-setup:1.26.2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: forge
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:?}
+    ports:
+      - "127.0.0.1:7233:7233"
+    healthcheck:
+      test: ["CMD-SHELL", "tctl --address $$(hostname -i):7233 cluster health | grep -q SERVING"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+volumes:
+  pgdata:

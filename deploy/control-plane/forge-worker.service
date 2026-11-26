@@ -1,0 +1,38 @@
+# Forge Temporal worker: provisioning, gates, leases, fleet health.
+# See deploy/control-plane/README.md.
+[Unit]
+Description=SecOps VM Forge worker
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+User=forge
+Group=forge
+EnvironmentFile=/etc/forge/forge.env
+EnvironmentFile=/etc/forge/worker.env
+EnvironmentFile=/etc/forge/secrets.env
+Environment=HOME=/var/lib/forge
+ExecStart=/opt/forge/bin/forge-worker
+Restart=on-failure
+RestartSec=5s
+
+# Hardening. The worker runs OpenTofu (child processes) and git, and writes
+# state, artifacts and the requests repository under /var/lib/forge.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/forge
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

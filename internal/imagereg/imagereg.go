@@ -52,6 +52,9 @@ func ParseStatic(data []byte) (*Static, error) {
 	return &Static{images: f.Images}, nil
 }
 
+// Images returns a copy of every entry in the file, deprecated ones included.
+func (s *Static) Images() []Image { return append([]Image(nil), s.images...) }
+
 func (s *Static) Latest(_ context.Context, distro, target string) (Image, error) {
 	var best *Image
 	for i := range s.images {

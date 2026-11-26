@@ -233,6 +233,15 @@ func TestPostgresContract(t *testing.T) {
 	if err := p.RegisterImage(ctx, img2); err == nil {
 		t.Fatal("duplicate image accepted")
 	}
+	// Import skips refs already registered and keeps the existing row.
+	if added, err := p.ImportImage(ctx, img2); err != nil || added {
+		t.Fatalf("import of an existing ref: added=%v err=%v", added, err)
+	}
+	img3 := img
+	img3.Ref, img3.BuiltAt = "ami-3", time.Now().Add(-2*time.Hour)
+	if added, err := p.ImportImage(ctx, img3); err != nil || !added {
+		t.Fatalf("import of a new ref: added=%v err=%v", added, err)
+	}
 	if got, err := p.Latest(ctx, "rocky-9", "aws-eu-west-1"); err != nil || got.Ref != "ami-2" || got.OSCAPScore != 99.1 {
 		t.Fatalf("latest = %+v %v", got, err)
 	}

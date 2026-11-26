@@ -1,0 +1,114 @@
+# Control plane deployment (one host)
+
+Runs the Forge control plane for the pilot on one Linux host in the
+corporate network: Postgres and Temporal in Docker, forge-api and
+forge-worker as systemd services, and Caddy in front for TLS.
+
+```
+ people, forgectl ──HTTPS──┐
+ VMs (callbacks) ──HTTPS───┤
+                      Caddy :443 ──► forge-api 127.0.0.1:8080 ──┐
+                                     forge-worker ─────────────┤
+                                                   Temporal 127.0.0.1:7233
+                                                   Postgres 127.0.0.1:5432
+```
+
+| File | Goes to | What it is |
+|---|---|---|
+| `compose.yaml` | `/opt/forge/deploy/control-plane/` | Postgres 16 and Temporal 1.26, loopback only |
+| `gen-secrets.sh` | run once | Generates callback key, session key, database password and URL into `/etc/forge/secrets.env` |
+| `forge.env.example` | `/etc/forge/forge.env` | Settings both services share |
+| `api.env.example` | `/etc/forge/api.env` | Portal, OIDC, quota, Vault |
+| `worker.env.example` | `/etc/forge/worker.env` | Backend mode and worker config path |
+| `forge-api.service`, `forge-worker.service` | `/etc/systemd/system/` | Hardened units, run as user `forge` |
+| `Caddyfile.example` | `/etc/caddy/Caddyfile` | TLS for the public name, callbacks included |
+
+## Host
+
+Linux (Ubuntu 24.04 or Rocky 9), 4 vCPU, 8 GB RAM, 50 GB disk, in the
+corporate network. Inbound: 443 from staff networks and from the VM subnets
+(callbacks). Outbound: the cloud API, Falcon, Splunk (REST), Vault, the
+IdP and the Git host. Installed: Docker with the compose plugin, Caddy,
+OpenTofu, git and openssl.
+
+## Install
+
+```sh
+# 1. User, directories, code
+sudo useradd --system --home-dir /var/lib/forge --create-home --shell /usr/sbin/nologin forge
+sudo install -d -o forge -g forge -m 0750 /var/lib/forge/artifacts /var/lib/forge/tofu
+sudo install -d -o root -g forge -m 0750 /etc/forge
+sudo git clone <repo> /opt/forge && cd /opt/forge
+make build                                   # bin/forge-api, bin/forge-worker, ...
+
+# 2. Secrets (keeps existing values; never prints them)
+sudo deploy/control-plane/gen-secrets.sh
+#    then add the secrets from the team requests to /etc/forge/secrets.env:
+#    FORGE_OIDC_CLIENT_SECRET, VAULT_TOKEN, FALCON_CLIENT_ID, FALCON_CLIENT_SECRET, SIEM_TOKEN
+
+# 3. Settings
+for f in forge api worker; do
+  sudo install -o root -g forge -m 0640 deploy/control-plane/$f.env.example /etc/forge/$f.env
+done
+sudo install -o root -g forge -m 0640 deploy/worker.example.yaml /etc/forge/worker.yaml
+sudoedit /etc/forge/api.env /etc/forge/worker.yaml   # fill in from the team replies
+
+# 4. Database and Temporal
+sudo docker compose --env-file /etc/forge/secrets.env -f deploy/control-plane/compose.yaml up -d
+
+# 5. Services
+sudo cp deploy/control-plane/forge-*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now forge-worker forge-api
+
+# 6. TLS
+sudo cp deploy/control-plane/Caddyfile.example /etc/caddy/Caddyfile   # set host name and cert paths
+sudo systemctl reload caddy
+```
+
+## Check it in dry-run first
+
+Before connecting real systems, run one request with fake cloud, Falcon and
+Splunk results, against a throwaway database so the demo images never reach
+the real registry:
+
+```sh
+cd /opt/forge
+sudo docker compose -f deploy/control-plane/compose.yaml exec postgres createdb -U forge forge_dryrun
+# In /etc/forge/secrets.env, point FORGE_DATABASE_URL at .../forge_dryrun for now;
+# in /etc/forge/worker.env set FORGE_BACKEND=dryrun and
+# FORGE_CALLBACK_URL=http://127.0.0.1:8080/api/v1/callback
+sudo -u forge env $(sudo cat /etc/forge/secrets.env | xargs) bin/forge-imagereg import -images catalog/images.yaml
+sudo systemctl restart forge-worker forge-api
+# Submit a request from the portal or forgectl: it should reach "ready and handed over" in about a minute.
+```
+
+That proves Postgres, Temporal, both services and the whole pipeline. The
+fake VM signals the workflow directly, so the HTTPS callback route through
+Caddy is first used by the first real VM. Afterwards, set
+`FORGE_DATABASE_URL` back to `.../forge`, set `FORGE_BACKEND=real`, drop the
+throwaway database (`dropdb -U forge forge_dryrun`) and restart both services.
+
+## Image registry
+
+With a database, forge-api offers only images registered in Postgres. The
+image factory writes there directly when it has `FORGE_DATABASE_URL`. If it
+wrote `catalog/images.yaml` instead (and the change was reviewed), load it
+with `forge-imagereg import -images catalog/images.yaml`; entries already
+registered are skipped. Never import the repository's seed file into the
+real database: its image IDs are placeholders.
+
+## Operate
+
+- Logs: `journalctl -u forge-api -u forge-worker`; `docker compose logs` for the databases.
+- Backups: `docker compose exec postgres pg_dumpall -U forge` daily (Forge
+  requests, audit events, Temporal history); test a restore during the pilot.
+- Updates: `git pull`, `make build`, `systemctl restart forge-worker forge-api`.
+  Running workflows continue across restarts (Temporal).
+- Keys: rotating `FORGE_CALLBACK_KEY` invalidates callbacks of VMs being
+  built at that moment; rotating `FORGE_SESSION_KEY` signs everyone out.
+
+One host means no high availability: while it is down no new requests are
+accepted, and running VMs are unaffected. Session revocations are kept in
+memory, so a forge-api restart forgets them (sessions still expire within
+`FORGE_SESSION_TTL`).
