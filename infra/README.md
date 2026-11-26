@@ -22,8 +22,10 @@ Pilot scope: **AWS, Ubuntu 24.04 + Rocky Linux 9**.
 Hardening and scanning use the **same datastream and tailoring file**, so what
 is remediated is exactly what is checked. Image-wide exceptions live in
 `catalog/catalog.yaml` (`imageExceptions`, each with justification, approver
-and review date); `make tailor` regenerates `oscap/*.xml`, and `go test ./infra`
-fails if they're stale.
+and review date). Choices the CIS profile leaves open are set per distro in
+`oscapValues`: Ubuntu sets `var_network_filtering_service: ufw`, so remediation
+configures ufw rather than adding nftables. `make tailor` regenerates
+`oscap/*.xml`, and `go test ./infra` fails if they're stale.
 
 Evidence kept per build in `build/evidence/<source>-<version>/` on the build
 host (archive it to your evidence store; keep 400 days): ARF, HTML report,
@@ -112,7 +114,7 @@ Packer template.
 |---|---|
 | `packer/forge.pkr.hcl` | Two `amazon-ebs` sources, 8 ordered steps, encrypted AMI, IMDSv2, 90-day deprecation |
 | `ansible/roles/forge_base` | Full upgrade, openscap-scanner, ansible-core (for provision-time pull), `/tmp` tmpfs |
-| `ansible/roles/forge_firewall` | ufw / firewalld default-deny, SSH from allowed CIDRs only |
+| `ansible/roles/forge_firewall` | ufw (Ubuntu, unused nftables package removed) / firewalld (Rocky) default-deny, SSH from allowed CIDRs only |
 | `ansible/roles/forge_ssg` | Pinned SCAP content, tailoring files, remediation generation |
 | `ansible/roles/forge_auditd` | Tamper-detection audit rules; audit → syslog (local6) |
 | `ansible/roles/forge_siem_forwarder` | rsyslog → SIEM, TLS x509/name, disk-assisted queue, JSON with Forge metadata |
@@ -191,11 +193,12 @@ every download, installs into versioned directories under `/opt`, links into
 
 `ansible/provision/` runs **on each new VM**: cloud-init downloads the signed
 bundle, `forge-agent pull` verifies it against the key baked into the image,
-then `ansible-playbook -c local site.yml -e @/etc/forge/request.json` applies:
+then `ansible-playbook -c local site.yml -e @/etc/forge/ansible-vars.json` applies
+(server-controlled fields only; requester free text never reaches Ansible):
 
 | Role | What |
 |---|---|
-| `forge_owner_account` | Owner's account (no password, no keys), principals file for SSH-CA login, sudo for developers |
+| `forge_owner_account` | Owner's account (no password, no keys), principals file listing only `<user>@<request-id>` (certificates work on this VM only), sudo for developers |
 | `server_overlay` | Asserts strict CIS state (forwarding off, no dev tooling) |
 | `developer_overlay` | EXC-DEV-001..003 exactly, then asserts the *effective* state (`sysctl`, `sshd -T`, `findmnt`, `auditctl`) |
 | `workstation_overlay` | Fails on purpose until Phase 4 (the role is also disabled in the catalog) |
@@ -216,7 +219,7 @@ WRITE=1 make vault-ssh-ca   # mount, CA key (generated in Vault), role, policy; 
 
 It creates the `ssh-client-signer` mount, an Ed25519 CA whose private key
 never leaves Vault, the `forge-user` role (user certificates only, 8 h, one
-principal) and a `forge-ssh-signer` policy that can only sign with that role.
+principal of the form `<user>@<request-id>`, so a certificate opens one VM) and a `forge-ssh-signer` policy that can only sign with that role.
 Attach the policy to the Forge worker/API Vault identity, commit the changed
 `group_vars/all.yml` and `forge.pkr.hcl`, and rebuild images. Re-running is
 safe; the CA key is never regenerated.

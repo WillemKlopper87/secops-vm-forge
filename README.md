@@ -184,8 +184,15 @@ FORGE_DEMO_ADDR=127.0.0.1:8099 FORGE_DEV_USER=you@corp.io go test ./internal/api
   page you visit cannot drive the local API.
 - Callback tokens never enter workflow history; they are minted inside the
   activity from `FORGE_CALLBACK_KEY`. They are, however, in VM user-data,
-  readable via instance metadata to anyone on the host until used (2 h TTL,
-  single use).
+  readable via instance metadata to anyone on the host until used (2 h TTL).
+  The first callback is recorded by its body digest: an identical retry is
+  accepted, a different callback is refused.
+- The VM's Ansible run gets only server-controlled values
+  (`/etc/forge/ansible-vars.json`); requester free text never reaches it.
+- SSH certificates name one principal, `<user>@<request-id>`, which only that
+  VM accepts.
+- Lease extensions cannot reach further ahead than the approved lease;
+  security-review VMs are extended by SecOps only.
 - Gates do not trust the host's callback: Falcon and SIEM are queried
   independently, and the ARF is scored server-side against the role's
   Exceptions Register.

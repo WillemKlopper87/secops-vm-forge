@@ -4,6 +4,35 @@ Reviewed: *Technical Proposal — Self-Service Hardened Linux VM Provisioning Pi
 `secops_vm_forge_hardened_linux_provisioning_portal.html` mock (3 tabs: Provision VM, Pipeline & Active VMs,
 Ollama Module Studio).
 
+## 0. Status (26 November 2026)
+
+All five phases in section 7 are built in this repository and tested end to end in dry-run mode
+(fake cloud, Falcon and SIEM). Nothing has been built against a real cloud account yet: the first
+real golden image is week 1 of the pilot (see the pilot plan).
+
+**Decisions taken** (section 8): pilot on AWS eu-west-1, then Azure and on-prem vSphere (both
+built); Splunk as the SIEM; GitHub for the code, with every pipeline also runnable as a `make`
+target so no paid CI service is needed; Temporal as the workflow engine; Vault SSH CA for access;
+ufw as the single firewall on Ubuntu images.
+
+**Changed from this design while building** (the sections below are updated to match):
+
+- The VM's Ansible run receives only server-controlled values (`/etc/forge/ansible-vars.json`),
+  never the requester's free text, because Ansible templates its inputs (5.4).
+- SSH certificates carry one principal, `<user>@<request-id>`, so each certificate opens exactly
+  one VM (5.3, 6).
+- Callback tokens are HMAC-signed rather than stored, and a callback is idempotent by body digest:
+  the same callback can be retried, a different one is refused (6).
+- Lease extensions are capped at the originally approved lease length; VMs approved through
+  security review can only be extended by SecOps (5.7).
+- Sessions last 1 hour and are revoked on logout; only configured email domains can sign in (6).
+
+**Verified so far:** the Go test suite (including attack and race tests), a security review of the
+whole codebase with every finding fixed, Packer validation of all six image sources, Postgres
+migrations against a real database, and the Ubuntu 24.04 image steps run in a container (which
+found and fixed five build bugs). **Not yet verified:** a real VM build, Falcon and Splunk against
+live systems, an external penetration test.
+
 ---
 
 ## 1. Verdict
@@ -338,29 +367,32 @@ alert SecOps, and destroy after 24 h unless an operator signals `release` or `re
 `internal/bootstrap` renders cloud-init user-data with `text/template`:
 
 ```yaml
-#cloud-config
+#cloud-config   (simplified; the real template is internal/bootstrap/userdata.tmpl)
 hostname: {{ .Hostname }}
 write_files:
-  - path: /etc/forge/request.json
-    permissions: "0600"
-    content: {{ .RequestJSON | toJSON }}
+  - path: /etc/forge/request.json        # full resolved manifest, read by forge-agent only
+  - path: /etc/forge/ansible-vars.json   # server-controlled fields only, for Ansible
+  - path: /etc/forge/callback-token      # one-time token, 0600, deleted after use
 runcmd:
-  # Falcon: tags + start (sensor installed in image without AID)
-  - /opt/CrowdStrike/falconctl -s -f --tags="{{ join .FalconTags "," }}"
-  - systemctl enable --now falcon-sensor
+  # Falcon: tags + restart (sensor enabled in the image, sealed without an AID)
+  - /opt/CrowdStrike/falconctl -s -f --tags=forge/role/developer,...
   # SIEM: host metadata for the forwarder, then restart it
-  - /usr/local/sbin/forge-siem-meta --request /etc/forge/request.json
+  - /usr/local/sbin/forge-agent siem-meta --request /etc/forge/request.json --restart-unit rsyslog
   # Role overlay + catalog modules from a signed, pinned bundle
-  - /usr/local/sbin/forge-agent pull --bundle {{ .BundleURL }} --commit {{ .BundleCommit }} --verify-sig
-  - ansible-playbook -i localhost, -c local /var/lib/forge/bundle/site.yml -e @/etc/forge/request.json
-  # Baseline: packages + hashes, then OpenSCAP with role tailoring
+  - /usr/local/sbin/forge-agent pull --url {{ .BundleURL }} --commit {{ .BundleCommit }} --dest /var/lib/forge/bundle
+  - ansible-playbook -i localhost, -c local /var/lib/forge/bundle/site.yml -e @/etc/forge/ansible-vars.json
+  # Baseline: packages + hashes, then OpenSCAP with the tailoring file baked into the image
   - /usr/local/sbin/forge-agent baseline --out /var/lib/forge/baseline.json
-  - oscap xccdf eval --profile {{ .OSCAPProfile }} --tailoring-file /var/lib/forge/bundle/oscap/{{ .Role }}.xml --results-arf /var/lib/forge/arf.xml {{ .SSGDatastream }} || true
+  - oscap xccdf eval --profile {{ .OSCAPProfile }} --tailoring-file {{ .OSCAPTailoring }} --results-arf /var/lib/forge/arf.xml {{ .SSGDatastream }} || true
   # Nonce proof for SIEM gate
   - logger -t forge-verify "request_id={{ .RequestID }} nonce={{ .Nonce }}"
-  # Callback (one-time token, single use, expires in 2 h)
-  - /usr/local/sbin/forge-agent callback --url {{ .CallbackURL }} --token-file /run/forge/token --arf /var/lib/forge/arf.xml --baseline /var/lib/forge/baseline.json
+  # Callback (one-time token, 2 h expiry)
+  - /usr/local/sbin/forge-agent callback --url {{ .CallbackURL }} --token-file /etc/forge/callback-token --arf /var/lib/forge/arf.xml --baseline /var/lib/forge/baseline.json --ansible-rc /var/lib/forge/ansible.rc
 ```
+
+Ansible gets a separate, reduced vars file because Ansible before 2.19 templates every string it
+reads: a ticket reference like `{{ lookup('pipe', ...) }}` in the full manifest would run as root
+on the VM. Requester free text (ticket, cost center, SSH key comment) also has strict formats.
 
 `forge-agent` is a **small static Go binary baked into the golden image** (alongside Falcon, the
 forwarder, auditd rules, osquery). It handles bundle download + signature verification (cosign/minisign
@@ -411,7 +443,10 @@ listed in the Exceptions Register for that role version. The score is recorded i
 
 Packer runs from `make image` (scripts, no CI service required): a systemd timer on a build VM fires
 monthly, and an operator starts it by hand for critical CVEs. Any CI system can call the same target.
-After build, the script runs `forge-imagereg register --distro rocky-9 --target aws-eu-west-1 --ref ami-… --arf … --sbom …`.
+After build, the script runs `forge-imagereg register --distro rocky-9 --target aws-eu-west-1 --manifest packer-manifest.json --arf …`,
+which re-scores the ARF and refuses an image that fails the gate. CIS choices the profile leaves
+open (such as the firewall, ufw on Ubuntu) are set per distro in the catalog (`oscapValues`) and
+written into the tailoring file, so remediation and the scan use the same choice.
 Images are **only selectable once registered with a passing score**; the previous version stays
 selectable for 30 days, then is deprecated. The portal always resolves `distro + target` to the newest
 passing image at request time and pins it into the resolved manifest.
@@ -419,8 +454,10 @@ passing image at request time and pins it into the resolved manifest.
 ### 5.7 Lease & fleet
 
 `LeaseWorkflow` (Temporal, months-long, cheap): reminders at T-14d / T-3d → owner can extend via
-portal (policy-checked) → at expiry: stop → 7-day grace → `tofu destroy` → hide host in Falcon → close
-record. Also a nightly `FleetHealth` workflow pulls Falcon `last_seen` and SIEM last-event time per
+portal → at expiry: stop → 7-day grace → `tofu destroy` → hide host in Falcon → close record.
+An extension never sets the expiry further ahead than the originally approved lease length, so an
+owner can keep renewing a VM they use but cannot stack extensions into a lease nobody approved.
+VMs approved through security review (ad-hoc CIS exceptions) can only be extended by SecOps. Also a nightly `FleetHealth` workflow pulls Falcon `last_seen` and SIEM last-event time per
 host to populate the fleet table with *real* posture (replacing the mock's static values) and raises
 an alert when either is stale.
 
@@ -452,7 +489,15 @@ The portal can create VMs in production networks and issue SSH certs — it is a
 - Worker credentials: cloud roles scoped to tagged resources in designated subnets only; Falcon API
   client with `Hosts: read` + `Host Group` scopes only; SIEM search account read-only on one index.
 - Secrets from Vault (or cloud secret manager), not env files.
-- Callback tokens: random 256-bit, single-use, bound to request ID, 2 h expiry, stored hashed.
+- Callback tokens: HMAC-signed, bound to the request ID, 2 h expiry, minted inside an activity so
+  they never enter workflow history. The first callback is recorded by the digest of its body: the
+  same callback can be retried after an error on our side, any other is refused, so the evidence the
+  gates read cannot be swapped.
+- SSH certificates: 8 hours, owner only, one principal `<user>@<request-id>` that only that VM's
+  principals file lists, so a certificate (or two users whose emails map to the same username)
+  cannot reach another VM.
+- Portal sessions: 1 hour, revoked on logout; sign-in limited to configured email domains, because
+  identities are keyed on email. Dev mode refuses cross-site requests and non-loopback hosts.
 - Every state change is an append-only audit event (Postgres + forwarded to the SIEM).
 - RBAC: `requester`, `approver` (per team), `secops`, `catalog-maintainer`, `admin`. Approver can't approve own request.
 - Supply chain: Go modules pinned and scanned (`govulncheck` in CI); Ansible bundle signed; images registered only by CI identity.
@@ -479,10 +524,10 @@ is deferred, and Ollama drops to last.
 
 ## 8. Decisions needed before build
 
-1. **Pilot target** — AWS, Azure or vSphere? (Recommendation: whichever has the most current Linux VMs.)
-2. **SIEM product** — determines the `siem.Searcher` implementation and realistic gate timeouts.
-3. **Git host** — GitHub or GitLab (approval PRs, catalog, CI for Packer).
-4. **Workflow engine** — Temporal (recommended) vs River if running Temporal isn't acceptable.
-5. **SSH access model** — Vault SSH CA, Teleport, or existing bastion.
+1. **Pilot target** — AWS, Azure or vSphere? *Decided: AWS eu-west-1 first; Azure and vSphere are built.*
+2. **SIEM product** — determines the `siem.Searcher` implementation and realistic gate timeouts. *Decided: Splunk (Elastic also supported); receiver details pending.*
+3. **Git host** — GitHub or GitLab (approval PRs, catalog, CI for Packer). *Decided: GitHub; pipelines run as `make` targets, no paid CI needed.*
+4. **Workflow engine** — Temporal (recommended) vs River if running Temporal isn't acceptable. *Decided: Temporal.*
+5. **SSH access model** — Vault SSH CA, Teleport, or existing bastion. *Decided: Vault SSH CA (`make vault-ssh-ca`).*
 6. **Exceptions Register owner** — who signs off on standing exceptions per role version.
 7. **Developer sudo** — confirm developers keep sudo; if so, accept detect-not-prevent for agent tampering (R3).
