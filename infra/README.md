@@ -39,7 +39,7 @@ same on a laptop, on a build VM, or under any CI system; the files in
 
 | Target | Script | Does |
 |---|---|---|
-| `make check` | `check.sh` | go test, tailoring drift, yamllint + ansible-lint, packer validate |
+| `make check` | `check.sh` | go test, Go dependency scan (govulncheck), tailoring drift, yamllint + ansible-lint, packer validate |
 | `make builds [ONLY=…]` | — | lists `packer/builds.json` (validated against the catalog) |
 | `make image [ONLY=aws\|azure\|vsphere\|<source>]` | `image-build.sh` | Packer build → gate → evidence → register, one source at a time |
 | `make image-factory` | — | `check` then `image`: what the build VM's timer runs |
@@ -48,8 +48,8 @@ same on a laptop, on a build VM, or under any CI system; the files in
 | `make catalog-check [BASE=origin/main]` | `catalog-check.sh` | catalog tests + lint, Molecule for changed modules (if installed) |
 
 `DRY_RUN=1` prints the packer / register / upload commands instead of running
-them. `SKIP_LINT=1` and `SKIP_PACKER=1` skip those checks on boxes without
-Python or Packer.
+them. `SKIP_LINT=1`, `SKIP_PACKER=1` and `SKIP_VULN=1` skip those checks on
+boxes without Python, Packer or network access.
 
 **Configuration** is environment variables, listed in
 `scripts/image-factory.env.example`. Cloud logins come from the machine, not

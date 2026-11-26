@@ -4,6 +4,7 @@
 #
 #   SKIP_LINT=1     skip yamllint/ansible-lint (e.g. on a box without Python)
 #   SKIP_PACKER=1   skip packer validate
+#   SKIP_VULN=1     skip the Go dependency vulnerability scan (needs network)
 # Configuration arrives as environment variables, checked by require().
 # shellcheck source=scripts/lib.sh disable=SC2154
 source "$(dirname "$0")/lib.sh"
@@ -12,6 +13,13 @@ need go git
 
 log "go test ./..."
 go test ./...
+
+if [ -z "${SKIP_VULN:-}" ]; then
+  log "govulncheck (known vulnerabilities reachable from our code)"
+  go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+else
+  warn "dependency scan skipped (SKIP_VULN)"
+fi
 
 log "tailoring files are up to date"
 go run ./cmd/forge-imagereg tailor -catalog "$CATALOG" -out infra/oscap >/dev/null
