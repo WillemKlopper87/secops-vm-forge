@@ -5,9 +5,12 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -265,31 +268,30 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "arf and baseline must be non-empty base64")
 		return
 	}
-	// Single use: consume before acting so a replay can't re-trigger the gates.
-	if err := s.Store.ConsumeCallback(r.Context(), id); err != nil {
+	// One callback per request, bound to its content: the first body is
+	// recorded by digest; the same body again (the host retrying after an
+	// error on our side) is delivered again, which is harmless because the
+	// files are identical and the workflow takes only the first signal. A
+	// different body is refused, so evidence can't be swapped afterwards.
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%d|%d:%s|%d:%s|%d:%s", body.AnsibleRC, len(body.BaselineSHA), body.BaselineSHA, len(body.ARFB64), body.ARFB64, len(body.BaselineB64), body.BaselineB64)))
+	if err := s.Store.ConsumeCallback(r.Context(), id, hex.EncodeToString(digest[:])); err != nil {
 		writeErr(w, http.StatusConflict, "callback already received")
 		return
 	}
-	ctx := r.Context()
-	// Nothing reached the workflow yet: give the token back so the host's
-	// retry is accepted instead of the VM being quarantined for our outage.
-	fail := func(err error) {
-		if rerr := s.Store.ReleaseCallback(context.WithoutCancel(ctx), id); rerr != nil {
-			s.Log.Error("release callback", "request", id, "err", rerr)
-		}
-		s.internal(w, err)
-	}
+	// Server-owned context: a client disconnect must not leave the outcome unknown.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
 	if err := s.Artifacts.Put(ctx, id, "arf.xml", bytes.NewReader(arf)); err != nil {
-		fail(err)
+		s.internal(w, err)
 		return
 	}
 	if err := s.Artifacts.Put(ctx, id, "baseline.json", bytes.NewReader(baseline)); err != nil {
-		fail(err)
+		s.internal(w, err)
 		return
 	}
 	if err := s.Workflows.Signal(ctx, id, workflow.SignalCallback,
 		activities.HostCallback{AnsibleRC: body.AnsibleRC, BaselineSHA256: body.BaselineSHA}); err != nil {
-		fail(err)
+		s.internal(w, err)
 		return
 	}
 	s.Log.Info("host callback", "request", id, "ansibleRc", body.AnsibleRC, "remote", r.RemoteAddr)

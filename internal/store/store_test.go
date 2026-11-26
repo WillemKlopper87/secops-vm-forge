@@ -47,36 +47,38 @@ func contract(t *testing.T, s Store, prefix string) {
 		t.Fatalf("approver queue: %+v", got)
 	}
 
-	// Single-use callback, also under concurrency.
+	// One callback per request, bound to its body digest, also under
+	// concurrency: eight different bodies race, exactly one wins.
 	var wg sync.WaitGroup
-	wins := make(chan bool, 8)
-	for range 8 {
+	wins := make(chan string, 8)
+	for i := range 8 {
 		wg.Add(1)
-		go func() { defer wg.Done(); wins <- s.ConsumeCallback(ctx, id(1)) == nil }()
+		go func() {
+			defer wg.Done()
+			d := fmt.Sprintf("digest-%d", i)
+			if s.ConsumeCallback(ctx, id(1), d) == nil {
+				wins <- d
+			}
+		}()
 	}
 	wg.Wait()
 	close(wins)
-	n := 0
+	var winner []string
 	for w := range wins {
-		if w {
-			n++
-		}
+		winner = append(winner, w)
 	}
-	if n != 1 {
-		t.Fatalf("callback consumed %d times", n)
+	if len(winner) != 1 {
+		t.Fatalf("callback accepted for %d different bodies", len(winner))
 	}
-	if err := s.ConsumeCallback(ctx, "req-nope"); !errors.Is(err, ErrNotFound) {
+	// The same body again is an idempotent retry; a different body is refused.
+	if err := s.ConsumeCallback(ctx, id(1), winner[0]); err != nil {
+		t.Fatalf("retry of the same callback: %v", err)
+	}
+	if err := s.ConsumeCallback(ctx, id(1), "digest-other"); !errors.Is(err, ErrCallbackUsed) {
+		t.Fatalf("different callback after the first: %v", err)
+	}
+	if err := s.ConsumeCallback(ctx, "req-nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown callback: %v", err)
-	}
-	// Released after a failed delivery: usable once more, then spent again.
-	if err := s.ReleaseCallback(ctx, id(1)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ConsumeCallback(ctx, id(1)); err != nil {
-		t.Fatalf("consume after release: %v", err)
-	}
-	if err := s.ConsumeCallback(ctx, id(1)); !errors.Is(err, ErrCallbackUsed) {
-		t.Fatalf("second consume after release: %v", err)
 	}
 
 	// Deactivation frees hostname and quota; idempotent.

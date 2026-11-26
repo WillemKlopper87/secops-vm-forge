@@ -80,10 +80,11 @@ type Store interface {
 	Get(ctx context.Context, requestID string) (Record, error)
 	List(ctx context.Context, f Filter) ([]Record, error) // newest first
 	Usage(ctx context.Context, owner string) (vms, vcpu int, err error)
-	ConsumeCallback(ctx context.Context, requestID string) error
-	// ReleaseCallback undoes ConsumeCallback when the callback could not be
-	// delivered (artifacts or signal failed), so the host's retry is accepted.
-	ReleaseCallback(ctx context.Context, requestID string) error
+	// ConsumeCallback records the first callback for a request by the SHA-256
+	// of its body. The same body again (the host retrying after our error) is
+	// accepted; any other body gets ErrCallbackUsed, so the evidence the
+	// gates read can never be swapped after the first delivery.
+	ConsumeCallback(ctx context.Context, requestID, bodySHA256 string) error
 	// Deactivate frees the hostname and quota. Idempotent.
 	Deactivate(ctx context.Context, requestID, reason string) error
 	Audit(ctx context.Context, e AuditEvent) error
@@ -121,7 +122,7 @@ func (f Filter) match(r Record) bool {
 type Memory struct {
 	mu        sync.Mutex
 	records   map[string]Record
-	callbacks map[string]bool
+	callbacks map[string]string // request ID -> callback body SHA-256
 	audit     []AuditEvent
 	health    map[string]HostHealth
 	catalog   map[int64]CatalogRequest
@@ -129,7 +130,7 @@ type Memory struct {
 }
 
 func NewMemory() *Memory {
-	return &Memory{records: map[string]Record{}, callbacks: map[string]bool{}, health: map[string]HostHealth{}}
+	return &Memory{records: map[string]Record{}, callbacks: map[string]string{}, health: map[string]HostHealth{}}
 }
 
 func (m *Memory) MarkReady(_ context.Context, id string, at time.Time) error {
@@ -266,23 +267,19 @@ func (m *Memory) Usage(_ context.Context, owner string) (int, int, error) {
 	return vms, vcpu, nil
 }
 
-func (m *Memory) ConsumeCallback(_ context.Context, id string) error {
+func (m *Memory) ConsumeCallback(_ context.Context, id, sha string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.records[id]; !ok {
 		return ErrNotFound
 	}
-	if m.callbacks[id] {
+	if got, used := m.callbacks[id]; used {
+		if got == sha {
+			return nil
+		}
 		return ErrCallbackUsed
 	}
-	m.callbacks[id] = true
-	return nil
-}
-
-func (m *Memory) ReleaseCallback(_ context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.callbacks, id)
+	m.callbacks[id] = sha
 	return nil
 }
 

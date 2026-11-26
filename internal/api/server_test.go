@@ -268,8 +268,15 @@ func TestCallbackTokenIsSingleUse(t *testing.T) {
 	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusAccepted {
 		t.Fatalf("valid callback: %d", code)
 	}
-	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusConflict {
-		t.Fatalf("replayed callback: %d", code)
+	// The same callback again is an idempotent retry; any other content is
+	// refused, so the evidence the gates read cannot be swapped.
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusAccepted {
+		t.Fatalf("identical retry: %d", code)
+	}
+	forged := body
+	forged.ARFB64 = base64.StdEncoding.EncodeToString([]byte("<forged-pass/>"))
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, forged, "Authorization", "Bearer "+tok); code != http.StatusConflict {
+		t.Fatalf("callback with different evidence: %d", code)
 	}
 }
 
@@ -391,7 +398,7 @@ func TestDevModeRefusesCrossSite(t *testing.T) {
 }
 
 // A callback that hits our own outage must not burn the host's single-use
-// token: the retry is accepted, and only then is the token spent.
+// token: the identical retry is accepted, a different one is not.
 func TestCallbackRetryAfterOutage(t *testing.T) {
 	e := newServer(t)
 	id := e.submit(t, devA, testutil.DevSpec())
@@ -409,7 +416,9 @@ func TestCallbackRetryAfterOutage(t *testing.T) {
 	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusAccepted {
 		t.Fatalf("retry after outage: %d", code)
 	}
-	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, body, "Authorization", "Bearer "+tok); code != http.StatusConflict {
-		t.Fatalf("replay after delivery: %d", code)
+	other := body
+	other.AnsibleRC = 1
+	if code, _ := e.do(t, anon, "POST", "/api/v1/callback/"+id, other, "Authorization", "Bearer "+tok); code != http.StatusConflict {
+		t.Fatalf("different callback after delivery: %d", code)
 	}
 }
