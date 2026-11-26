@@ -28,7 +28,7 @@ func TestTailoringAndIndex(t *testing.T) {
 	out, err := Tailoring(TailoringSpec{
 		ID: "xccdf_forge_tailoring_t", Benchmark: "/ds.xml", ProfileID: "xccdf_forge_profile_server",
 		Extends: "xccdf_org.ssgproject.content_profile_cis_level1_server", Title: `A & "B"`,
-		Deselect: []string{"r2", "r1"}, GeneratedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Deselect: []string{"r2", "r1"}, SetValues: map[string]string{"v_b": "ufw", "v_a": "x<y"}, GeneratedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +42,10 @@ func TestTailoringAndIndex(t *testing.T) {
 				IDRef    string `xml:"idref,attr"`
 				Selected string `xml:"selected,attr"`
 			} `xml:"select"`
+			SetValue []struct {
+				IDRef string `xml:"idref,attr"`
+				Value string `xml:",chardata"`
+			} `xml:"set-value"`
 		} `xml:"Profile"`
 	}
 	if err := xml.Unmarshal(out, &doc); err != nil {
@@ -52,13 +56,16 @@ func TestTailoringAndIndex(t *testing.T) {
 		p.Select[0].IDRef != "r1" || p.Select[0].Selected != "false" {
 		t.Fatalf("unexpected tailoring: %+v", p)
 	}
+	if len(p.SetValue) != 2 || p.SetValue[0].IDRef != "v_a" || p.SetValue[0].Value != "x<y" || p.SetValue[1].Value != "ufw" {
+		t.Fatalf("set-values not rendered sorted and escaped: %+v", p.SetValue)
+	}
 
-	ds := `<ds:data-stream-collection xmlns:ds="x"><Benchmark><Profile id="P1"/><Group><Rule id="R1"/><Rule id="R2"/></Group></Benchmark></ds:data-stream-collection>`
+	ds := `<ds:data-stream-collection xmlns:ds="x"><Benchmark><Profile id="P1"/><Value id="V1"/><Group><Rule id="R1"/><Rule id="R2"/></Group></Benchmark></ds:data-stream-collection>`
 	idx, err := IndexDatastream(strings.NewReader(ds))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !idx.Rules["R1"] || !idx.Rules["R2"] || !idx.Profiles["P1"] || idx.Rules["P1"] {
+	if !idx.Rules["R1"] || !idx.Rules["R2"] || !idx.Profiles["P1"] || idx.Rules["P1"] || !idx.Values["V1"] || idx.Rules["V1"] {
 		t.Fatalf("bad index: %+v", idx)
 	}
 }

@@ -20,8 +20,11 @@ type TailoringSpec struct {
 	Extends     string // upstream SSG profile ID
 	Title       string
 	Deselect    []string
+	SetValues   map[string]string // XCCDF Value ID -> value
 	GeneratedAt time.Time
 }
+
+type setValue struct{ ID, Value string }
 
 var tailoringTmpl = template.Must(template.New("t").Funcs(template.FuncMap{
 	"x": func(s string) (string, error) {
@@ -39,6 +42,9 @@ var tailoringTmpl = template.Must(template.New("t").Funcs(template.FuncMap{
 {{- range .Deselect }}
     <xccdf-1.2:select idref="{{ x . }}" selected="false"/>
 {{- end }}
+{{- range .Values }}
+    <xccdf-1.2:set-value idref="{{ x .ID }}">{{ x .Value }}</xccdf-1.2:set-value>
+{{- end }}
   </xccdf-1.2:Profile>
 </xccdf-1.2:Tailoring>
 `))
@@ -51,8 +57,16 @@ func Tailoring(s TailoringSpec) ([]byte, error) {
 	d := append([]string(nil), s.Deselect...)
 	sort.Strings(d)
 	s.Deselect = d
+	vals := make([]setValue, 0, len(s.SetValues))
+	for id, v := range s.SetValues {
+		vals = append(vals, setValue{id, v})
+	}
+	sort.Slice(vals, func(i, j int) bool { return vals[i].ID < vals[j].ID })
 	var buf bytes.Buffer
-	if err := tailoringTmpl.Execute(&buf, s); err != nil {
+	if err := tailoringTmpl.Execute(&buf, struct {
+		TailoringSpec
+		Values []setValue
+	}{s, vals}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -62,12 +76,13 @@ func Tailoring(s TailoringSpec) ([]byte, error) {
 type Index struct {
 	Rules    map[string]bool
 	Profiles map[string]bool
+	Values   map[string]bool
 }
 
 // IndexDatastream streams a datastream (tens of MB) and records every XCCDF
 // Rule and Profile ID.
 func IndexDatastream(r io.Reader) (Index, error) {
-	idx := Index{Rules: map[string]bool{}, Profiles: map[string]bool{}}
+	idx := Index{Rules: map[string]bool{}, Profiles: map[string]bool{}, Values: map[string]bool{}}
 	dec := xml.NewDecoder(r)
 	for {
 		tok, err := dec.Token()
@@ -78,15 +93,18 @@ func IndexDatastream(r io.Reader) (Index, error) {
 			return idx, fmt.Errorf("parse datastream: %w", err)
 		}
 		se, ok := tok.(xml.StartElement)
-		if !ok || (se.Name.Local != "Rule" && se.Name.Local != "Profile") {
+		if !ok || (se.Name.Local != "Rule" && se.Name.Local != "Profile" && se.Name.Local != "Value") {
 			continue
 		}
 		for _, a := range se.Attr {
 			if a.Name.Local == "id" {
-				if se.Name.Local == "Rule" {
+				switch se.Name.Local {
+				case "Rule":
 					idx.Rules[a.Value] = true
-				} else {
+				case "Profile":
 					idx.Profiles[a.Value] = true
+				default:
+					idx.Values[a.Value] = true
 				}
 			}
 		}

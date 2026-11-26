@@ -5,6 +5,7 @@ package catalog
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 
 	"sigs.k8s.io/yaml"
@@ -45,7 +46,17 @@ type Distro struct {
 	// does not recognise the OS, most rules come back "notapplicable" and a
 	// scan would trivially "pass". Fewer evaluated rules than this fails the gate.
 	MinEvaluatedRules int `json:"minEvaluatedRules"`
+	// OSCAPValues sets XCCDF variables in the tailored profiles, by short ID
+	// (var_network_filtering_service -> ufw). Remediation and scans both use
+	// them, so the image is hardened and checked for the same choice.
+	OSCAPValues map[string]string `json:"oscapValues,omitempty"`
 }
+
+// OSCAPValuePrefix turns a short variable ID into its XCCDF Value ID.
+const OSCAPValuePrefix = "xccdf_org.ssgproject.content_value_"
+
+var oscapValueKey = regexp.MustCompile(`^var_[a-z0-9_]{1,80}$`)
+var oscapValueVal = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,64}$`)
 
 // TailoredProfileID is the profile ID Forge uses for remediation and scans.
 func TailoredProfileID(oscapBase string) string {
@@ -149,6 +160,11 @@ func Load(path string) (*Catalog, error) {
 
 func (c *Catalog) check() error {
 	for _, d := range c.Distros {
+		for k, v := range d.OSCAPValues {
+			if !oscapValueKey.MatchString(k) || !oscapValueVal.MatchString(v) {
+				return fmt.Errorf("catalog: distro %s has an invalid oscapValues entry %q: %q", d.ID, k, v)
+			}
+		}
 		if d.MinEvaluatedRules <= 0 {
 			return fmt.Errorf("catalog: distro %s needs minEvaluatedRules > 0", d.ID)
 		}

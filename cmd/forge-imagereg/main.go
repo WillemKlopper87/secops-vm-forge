@@ -170,6 +170,11 @@ func verifyIDs(cat *catalog.Catalog, d catalog.Distro, dsPath string, imageRules
 	for _, id := range imageRules {
 		check("imageExceptions", id)
 	}
+	for k := range d.OSCAPValues {
+		if id := catalog.OSCAPValuePrefix + k; !idx.Values[id] {
+			problems = append(problems, fmt.Sprintf("%s: variable %s (oscapValues) not found", d.ID, id))
+		}
+	}
 	for _, r := range cat.Roles {
 		for _, e := range r.StandingExceptions {
 			for _, id := range e.RuleIDs {

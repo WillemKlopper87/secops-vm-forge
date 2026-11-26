@@ -34,6 +34,15 @@
     - name: Enable ufw
       community.general.ufw:
         state: enabled
+    # ufw drives the kernel through iptables (nft backend) and does not use
+    # the nftables CLI package. Removing it leaves exactly one firewall tool,
+    # which is what the CIS profile checks.
+    - name: Remove the unused nftables package
+      ansible.builtin.apt:
+        name: nftables
+        state: absent
+        purge: true
+        lock_timeout: 600
 
 - name: Firewall (firewalld)
   when: forge_distro_cfg.family == 'rhel'

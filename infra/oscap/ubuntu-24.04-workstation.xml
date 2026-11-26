@@ -7,5 +7,6 @@
     <xccdf-1.2:title override="true">Forge workstation (Ubuntu 24.04 LTS, catalog v2026.11.4)</xccdf-1.2:title>
     <xccdf-1.2:select idref="xccdf_org.ssgproject.content_rule_grub2_password" selected="false"/>
     <xccdf-1.2:select idref="xccdf_org.ssgproject.content_rule_sshd_limit_user_access" selected="false"/>
+    <xccdf-1.2:set-value idref="xccdf_org.ssgproject.content_value_var_network_filtering_service">ufw</xccdf-1.2:set-value>
   </xccdf-1.2:Profile>
 </xccdf-1.2:Tailoring>

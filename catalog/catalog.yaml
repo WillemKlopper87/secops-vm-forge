@@ -12,6 +12,11 @@ distros:
     # (Ubuntu's own ssg packages lag behind). See infra/ansible/group_vars/all.yml.
     ssgDatastream: /usr/share/forge/ssg/ssg-ubuntu2404-ds.xml
     minEvaluatedRules: 150
+    # The CIS profile defaults this to nftables; the images use ufw (Ubuntu's
+    # default, set up before hardening so Packer's SSH session survives).
+    # Without it, remediation would add an nftables firewall next to ufw.
+    oscapValues:
+      var_network_filtering_service: ufw
     oscapProfiles:
       server: xccdf_org.ssgproject.content_profile_cis_level1_server
       workstation: xccdf_org.ssgproject.content_profile_cis_level1_workstation

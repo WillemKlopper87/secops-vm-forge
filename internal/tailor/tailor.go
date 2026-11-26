@@ -28,6 +28,7 @@ func Generate(cat *catalog.Catalog) (map[string][]byte, error) {
 				Extends:     d.OSCAPProfiles[base],
 				Title:       fmt.Sprintf("Forge %s (%s, catalog %s)", base, d.Name, cat.Version),
 				Deselect:    cat.ImageExceptionRules(d.ID),
+				SetValues:   fullValueIDs(d.OSCAPValues),
 				GeneratedAt: stamp,
 			})
 			if err != nil {
@@ -37,4 +38,12 @@ func Generate(cat *catalog.Catalog) (map[string][]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+func fullValueIDs(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[catalog.OSCAPValuePrefix+k] = v
+	}
+	return out
 }
