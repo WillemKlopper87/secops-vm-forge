@@ -1,0 +1,8 @@
+# Stands in for the Ubuntu 24.04 base VM: systemd as PID 1, sshd, Python.
+FROM docker.io/library/ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends systemd systemd-sysv dbus python3 sudo openssh-server procps ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+STOPSIGNAL SIGRTMIN+3
+CMD ["/lib/systemd/systemd"]

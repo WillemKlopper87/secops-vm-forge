@@ -9,9 +9,20 @@
   ansible.builtin.assert:
     that: py_pin.version == forge_module_version
 
-- name: Install Python 3.12
-  ansible.builtin.package:
-    name: "{{ ['python3.12', 'python3.12-venv', 'python3-pip'] if forge_family == 'debian' else ['python3.12', 'python3.12-pip'] }}"
+# Package lists on a VM are as old as its image; refresh them first so the
+# install uses the current, patched package.
+- name: Install Python 3.12 (Debian family)
+  when: forge_family == 'debian'
+  ansible.builtin.apt:
+    name: [python3.12, python3.12-venv, python3-pip]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install Python 3.12 (RHEL family)
+  when: forge_family == 'rhel'
+  ansible.builtin.dnf:
+    name: [python3.12, python3.12-pip]
     state: present
 
 - name: Read installed Python version

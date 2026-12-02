@@ -5,11 +5,27 @@
   ansible.builtin.set_fact:
     docker_pin: "{{ forge_catalog_pins['docker-ce'] }}"
     docker_key: "{{ '/etc/apt/keyrings/docker.asc' if forge_family == 'debian' else '/etc/pki/rpm-gpg/docker.asc' }}"
+    # Docker's deb and rpm repositories are signed with different keys.
+    docker_fingerprint: "{{ forge_catalog_pins['docker-ce']['gpg_fingerprint_deb' if forge_family == 'debian' else 'gpg_fingerprint_rpm'] }}"
 
 - name: Check requested version matches the pin
   ansible.builtin.assert:
     that: docker_pin.version == forge_module_version
     fail_msg: "Bundle pins docker {{ docker_pin.version }} but the request wants {{ forge_module_version }}"
+
+- name: Install gpg for the fingerprint check (Debian family)
+  when: forge_family == 'debian'
+  ansible.builtin.apt:
+    name: gnupg
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install gpg for the fingerprint check (RHEL family)
+  when: forge_family == 'rhel'
+  ansible.builtin.dnf:
+    name: gnupg2
+    state: present
 
 - name: Download Docker signing key
   ansible.builtin.get_url:
@@ -30,7 +46,7 @@
 
 - name: Check signing key fingerprint
   ansible.builtin.assert:
-    that: docker_fpr.stdout | trim | upper == docker_pin.gpg_fingerprint | upper
+    that: docker_fpr.stdout | trim | upper == docker_fingerprint | upper
     fail_msg: "Docker signing key fingerprint {{ docker_fpr.stdout }} does not match the pinned value; refusing the repository"
 
 - name: Install Docker (Debian family)
@@ -66,7 +82,7 @@
     - name: Import Docker signing key into RPM
       ansible.builtin.rpm_key:
         key: "{{ docker_key }}"
-        fingerprint: "{{ docker_pin.gpg_fingerprint }}"
+        fingerprint: "{{ docker_fingerprint }}"
     - name: Add Docker repository
       ansible.builtin.yum_repository:
         name: docker-ce-stable

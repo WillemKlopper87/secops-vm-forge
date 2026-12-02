@@ -1,7 +1,8 @@
 ---
 # Installs one catalog module on both distros in containers.
-#   MOLECULE_MODULE_ID=terraform-19 molecule test -s catalog   (from infra/ansible/provision)
-# Modules that need systemd services (e.g. docker-ce) are not container-testable here.
+#   MOLECULE_MODULE_ID=golang-123 MOLECULE_MODULE_ROLE=catalog_golang molecule test -s catalog
+#   (from infra/ansible/provision; scripts/catalog-check.sh looks the role up in the catalog)
+# docker-ce and vscode-server need systemd: they use the catalog-systemd scenario.
 dependency:
   name: galaxy
   enabled: false

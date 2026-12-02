@@ -16,8 +16,10 @@ forge_download_base:
 forge_catalog_pins:
   docker-ce:
     version: "27.3.1"
-    # Docker's release signing key (checked against download.docker.com/linux/ubuntu/gpg)
-    gpg_fingerprint: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+    # Docker signs its two repositories with different keys, each checked
+    # against download.docker.com/linux/{ubuntu,centos}/gpg.
+    gpg_fingerprint_deb: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"   # Docker Release (CE deb)
+    gpg_fingerprint_rpm: "060A61C51B558A7F742B77AAC52FEB6B621E9F35"   # Docker Release (CE rpm)
     deb_version: "5:27.3.1-1~ubuntu.24.04~noble"
     rpm_version: "27.3.1-1.el9"
   python-312:

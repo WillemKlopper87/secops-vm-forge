@@ -13,10 +13,30 @@
       - forge_role == 'developer'
     fail_msg: VS Code Server is only offered on developer VMs (needs SSH TCP forwarding)
 
-- name: Install prerequisites
-  ansible.builtin.package:
-    name: "{{ ['tar', 'curl', 'procps', 'libstdc++6'] if forge_family == 'debian' else ['tar', 'curl', 'procps-ng', 'libstdc++'] }}"
+- name: Install prerequisites (Debian family)
+  when: forge_family == 'debian'
+  ansible.builtin.apt:
+    name: [tar, curl, procps, libstdc++6]
     state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# RHEL 9 images ship curl-minimal, which conflicts with the full curl
+# package; it provides the same curl command.
+- name: Install prerequisites (RHEL family)
+  when: forge_family == 'rhel'
+  ansible.builtin.dnf:
+    name: [tar, curl-minimal, procps-ng, libstdc++]
+    state: present
+
+# Minimal Rocky images have no /etc/sysctl.d until something creates it.
+- name: Create sysctl drop-in directory
+  ansible.builtin.file:
+    path: /etc/sysctl.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
 - name: Raise inotify watch limit for the file watcher
   ansible.builtin.copy:

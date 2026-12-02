@@ -1,0 +1,6 @@
+# Stands in for the Rocky 9 base VM: systemd as PID 1, sshd, Python.
+FROM docker.io/rockylinux/rockylinux:9
+RUN dnf -y install systemd python3 sudo openssh-server procps-ng \
+ && dnf clean all
+STOPSIGNAL SIGRTMIN+3
+CMD ["/usr/sbin/init"]

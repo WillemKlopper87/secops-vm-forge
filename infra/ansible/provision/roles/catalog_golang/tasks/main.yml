@@ -12,29 +12,43 @@
       - go_pin.sha256 | length == 64
     fail_msg: Set forge_catalog_pins['golang-123'].sha256 (https://go.dev/dl/?mode=json) before publishing the bundle
 
-- name: Download Go
-  ansible.builtin.get_url:
-    url: "{{ forge_download_base.golang }}/go{{ go_pin.version }}.linux-amd64.tar.gz"
-    dest: "/var/tmp/go{{ go_pin.version }}.tar.gz"
-    checksum: "sha256:{{ go_pin.sha256 }}"
-    mode: "0600"
+- name: Check whether this Go version is installed
+  ansible.builtin.stat:
+    path: "{{ go_root }}/go/bin/go"
+  register: go_installed
 
-- name: Create Go root
-  ansible.builtin.file:
-    path: "{{ go_root }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
+# Download only when missing, so a re-run neither re-downloads nor needs the
+# download host.
+- name: Download and unpack Go
+  when: not go_installed.stat.exists
+  block:
+    - name: Download Go
+      ansible.builtin.get_url:
+        url: "{{ forge_download_base.golang }}/go{{ go_pin.version }}.linux-amd64.tar.gz"
+        dest: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+        checksum: "sha256:{{ go_pin.sha256 }}"
+        mode: "0600"
 
-- name: Unpack Go
-  ansible.builtin.unarchive:
-    src: "/var/tmp/go{{ go_pin.version }}.tar.gz"
-    dest: "{{ go_root }}"
-    remote_src: true
-    owner: root
-    group: root
-    creates: "{{ go_root }}/go/bin/go"
+    - name: Create Go root
+      ansible.builtin.file:
+        path: "{{ go_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack Go
+      ansible.builtin.unarchive:
+        src: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+        dest: "{{ go_root }}"
+        remote_src: true
+        owner: root
+        group: root
+  always:
+    - name: Remove download
+      ansible.builtin.file:
+        path: "/var/tmp/go{{ go_pin.version }}.tar.gz"
+        state: absent
 
 - name: Put go and gofmt on PATH
   ansible.builtin.file:
@@ -42,8 +56,3 @@
     dest: "/usr/local/bin/{{ item }}"
     state: link
   loop: [go, gofmt]
-
-- name: Remove download
-  ansible.builtin.file:
-    path: "/var/tmp/go{{ go_pin.version }}.tar.gz"
-    state: absent

@@ -6,11 +6,21 @@
     - ../../group_vars/all.yml
   vars:
     forge_module_id: "{{ lookup('ansible.builtin.env', 'MOLECULE_MODULE_ID') }}"
+    # The role name comes from the catalog (ansibleRole), as in site.yml; it is
+    # not derived from the ID (golang-123 is catalog_golang).
+    forge_module_role: "{{ lookup('ansible.builtin.env', 'MOLECULE_MODULE_ROLE') }}"
     forge_family: "{{ 'debian' if ansible_facts['os_family'] == 'Debian' else 'rhel' }}"
     forge_role: developer
     forge_user: root
     forge_module_version: "{{ forge_catalog_pins[forge_module_id].version }}"
   tasks:
+    - name: Check the module and role are set
+      ansible.builtin.assert:
+        that:
+          - forge_module_id in forge_catalog_pins
+          - forge_module_role is match('^catalog_[a-z0-9_]+$')
+        fail_msg: Set MOLECULE_MODULE_ID (a catalog module ID) and MOLECULE_MODULE_ROLE (its ansibleRole)
+
     - name: Apply the module role
       ansible.builtin.include_role:
-        name: "catalog_{{ forge_module_id | replace('-', '_') }}"
+        name: "{{ forge_module_role }}"

@@ -12,21 +12,39 @@
       - node_pin.sha256 | length == 64
     fail_msg: Set forge_catalog_pins['nodejs-22'].sha256 (official SHASUMS256.txt) before publishing the bundle
 
-- name: Download Node.js
-  ansible.builtin.get_url:
-    url: "{{ forge_download_base.nodejs }}/v{{ node_pin.version }}/node-v{{ node_pin.version }}-linux-x64.tar.xz"
-    dest: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
-    checksum: "sha256:{{ node_pin.sha256 }}"
-    mode: "0600"
+- name: Check whether this Node.js version is installed
+  ansible.builtin.stat:
+    path: "{{ node_dir }}/bin/node"
+  register: node_installed
 
-- name: Unpack Node.js
-  ansible.builtin.unarchive:
-    src: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
-    dest: /opt
-    remote_src: true
-    owner: root
-    group: root
-    creates: "{{ node_dir }}/bin/node"
+- name: Download and unpack Node.js
+  when: not node_installed.stat.exists
+  block:
+    # The Node.js archive is .tar.xz; minimal images lack xz.
+    - name: Install xz
+      ansible.builtin.package:
+        name: "{{ 'xz-utils' if forge_family == 'debian' else 'xz' }}"
+        state: present
+
+    - name: Download Node.js
+      ansible.builtin.get_url:
+        url: "{{ forge_download_base.nodejs }}/v{{ node_pin.version }}/node-v{{ node_pin.version }}-linux-x64.tar.xz"
+        dest: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+        checksum: "sha256:{{ node_pin.sha256 }}"
+        mode: "0600"
+
+    - name: Unpack Node.js
+      ansible.builtin.unarchive:
+        src: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+        dest: /opt
+        remote_src: true
+        owner: root
+        group: root
+  always:
+    - name: Remove download
+      ansible.builtin.file:
+        path: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
+        state: absent
 
 - name: Put node, npm and npx on PATH
   ansible.builtin.file:
@@ -34,8 +52,3 @@
     dest: "/usr/local/bin/{{ item }}"
     state: link
   loop: [node, npm, npx, corepack]
-
-- name: Remove download
-  ansible.builtin.file:
-    path: "/var/tmp/node-v{{ node_pin.version }}.tar.xz"
-    state: absent

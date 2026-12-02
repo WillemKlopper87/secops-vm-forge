@@ -21,37 +21,44 @@
     group: root
     mode: "0755"
 
-- name: Download helm
-  ansible.builtin.get_url:
-    url: "{{ forge_download_base.helm }}/helm-v{{ k8s_pin.helm_version }}-linux-amd64.tar.gz"
-    dest: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
-    checksum: "sha256:{{ k8s_pin.helm_sha256 }}"
-    mode: "0600"
+- name: Check whether this helm version is installed
+  ansible.builtin.stat:
+    path: "/opt/helm-{{ k8s_pin.helm_version }}/linux-amd64/helm"
+  register: helm_installed
 
-- name: Create helm directory
-  ansible.builtin.file:
-    path: "/opt/helm-{{ k8s_pin.helm_version }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
+- name: Download and unpack helm
+  when: not helm_installed.stat.exists
+  block:
+    - name: Download helm
+      ansible.builtin.get_url:
+        url: "{{ forge_download_base.helm }}/helm-v{{ k8s_pin.helm_version }}-linux-amd64.tar.gz"
+        dest: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+        checksum: "sha256:{{ k8s_pin.helm_sha256 }}"
+        mode: "0600"
 
-- name: Unpack helm
-  ansible.builtin.unarchive:
-    src: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
-    dest: "/opt/helm-{{ k8s_pin.helm_version }}"
-    remote_src: true
-    owner: root
-    group: root
-    creates: "/opt/helm-{{ k8s_pin.helm_version }}/linux-amd64/helm"
+    - name: Create helm directory
+      ansible.builtin.file:
+        path: "/opt/helm-{{ k8s_pin.helm_version }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Unpack helm
+      ansible.builtin.unarchive:
+        src: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+        dest: "/opt/helm-{{ k8s_pin.helm_version }}"
+        remote_src: true
+        owner: root
+        group: root
+  always:
+    - name: Remove helm download
+      ansible.builtin.file:
+        path: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
+        state: absent
 
 - name: Put helm on PATH
   ansible.builtin.file:
     src: "/opt/helm-{{ k8s_pin.helm_version }}/linux-amd64/helm"
     dest: /usr/local/bin/helm
     state: link
-
-- name: Remove helm download
-  ansible.builtin.file:
-    path: "/var/tmp/helm-v{{ k8s_pin.helm_version }}.tar.gz"
-    state: absent

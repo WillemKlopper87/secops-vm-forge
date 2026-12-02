@@ -1,0 +1,26 @@
+---
+- name: Prepare systemd containers
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    # The systemd module has no equivalent of --wait.
+    - name: Wait for systemd to finish booting
+      ansible.builtin.command: systemctl is-system-running --wait  # noqa: command-instead-of-module
+      register: boot
+      changed_when: false
+      failed_when: boot.stdout not in ['running', 'degraded']
+
+    # What developer_overlay (EXC-DEV-002) puts on a real developer VM.
+    - name: Allow SSH TCP forwarding as the developer overlay does
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-00-forge-developer.conf
+        content: "AllowTcpForwarding yes\n"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Start sshd
+      ansible.builtin.systemd_service:
+        name: "{{ 'ssh' if 'ubuntu' in inventory_hostname else 'sshd' }}"
+        state: started

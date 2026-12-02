@@ -1,0 +1,19 @@
+---
+- name: Check the module works
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    forge_module_id: "{{ lookup('ansible.builtin.env', 'MOLECULE_MODULE_ID') }}"
+  tasks:
+    - name: Run a container with the installed Docker
+      when: forge_module_id == 'docker-ce'
+      ansible.builtin.command: docker run --rm hello-world
+      changed_when: false
+
+    - name: Check the inotify limit is live
+      when: forge_module_id == 'vscode-server'
+      ansible.builtin.command: sysctl -n fs.inotify.max_user_watches
+      register: watches
+      changed_when: false
+      failed_when: watches.stdout | trim != '524288'
