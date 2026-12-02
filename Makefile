@@ -1,5 +1,5 @@
 .PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
-	bundle catalog-check builds vault-ssh-ca siem-check baseline-pdf run-temporal run-worker run-api demo
+	bundle catalog-check builds vault-ssh-ca siem-check preflight baseline-pdf run-temporal run-worker run-api demo
 
 BIN := bin
 # Which builds image/image-register run: provider (aws|azure|vsphere) or a
@@ -78,6 +78,12 @@ vault-ssh-ca:
 # See deploy/splunk/README.md for the variables.
 siem-check:
 	scripts/siem-check.sh
+
+# Readiness preflight: what is still missing before UAT or production.
+# Sections: repo factory control-plane online (default: the first three);
+# on the control-plane host: sudo make preflight SECTIONS="control-plane online".
+preflight:
+	scripts/preflight.sh $(SECTIONS)
 
 # Hardening baseline review PDF (explained controls + full CIS L1/L2 checklist
 # per distro). Downloads the pinned ComplianceAsCode release unless SSG_ZIP is set.

@@ -50,6 +50,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `deploy/control-plane/` | Control-plane host kit: Postgres + Temporal (compose), hardened systemd units, env templates, secrets helper, TLS proxy example, runbook |
 | `deploy/systemd/` | Monthly image-factory timer for a build VM |
 | `deploy/splunk/` | What to ask the Splunk admin, TLS input config, `make siem-check` |
+| `scripts/preflight.sh` | `make preflight`: what is still missing before UAT or production, and (with `online`) whether Vault, the IdP, Falcon, Splunk, Temporal and the portal are reachable |
 | `.github/workflows/` | Optional, manual-only wrappers that call the same `make` targets |
 
 ## Run locally (dry run)

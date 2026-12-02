@@ -90,6 +90,24 @@ sudo -u forge FORGE_DATABASE_URL='postgres://...' /opt/forge/bin/forge-api creat
 Everyone else registers at `/auth/register`; an administrator approves them on `/admin/users`.
 Approvers, SecOps and administrators must enrol TOTP. See the repository README for the details.
 
+## Check readiness
+
+`scripts/preflight.sh` lists what is still missing and changes nothing. It
+checks the repo values baked into images (Falcon sensor pins, `siem_host`,
+the SSH CA key, register approvers), the image factory settings, and this
+host's `/etc/forge` files (example values left, secrets present by name,
+file modes). Add `online` to test the connections: Vault and its signing
+policy, the IdP, the Falcon API and sensor downloads, the Splunk receiver
+and REST API, Temporal and the portal's `/healthz`. Secret values are never
+printed. Every FAIL line says who or what provides the missing value.
+
+```sh
+sudo make preflight SECTIONS="repo control-plane online"
+```
+
+Run it before the dry run, again before switching to `FORGE_BACKEND=real`,
+and before UAT starts.
+
 ## Check it in dry-run first
 
 Before connecting real systems, run one request with fake cloud, Falcon and
