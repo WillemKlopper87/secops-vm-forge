@@ -6,19 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"text/template"
 	"time"
 )
 
 // TailoringSpec describes one XCCDF 1.2 tailoring file: a Forge profile that
-// extends an upstream SSG profile and deselects the image exceptions.
+// extends an upstream SSG profile, selects the image additions and deselects
+// the image exceptions.
 type TailoringSpec struct {
 	ID          string // xccdf_forge_tailoring_<distro>_<base>
 	Benchmark   string // datastream path on the host (informational href)
 	ProfileID   string // xccdf_forge_profile_<base>
 	Extends     string // upstream SSG profile ID
 	Title       string
+	Select      []string
 	Deselect    []string
 	SetValues   map[string]string // XCCDF Value ID -> value
 	GeneratedAt time.Time
@@ -39,6 +42,9 @@ var tailoringTmpl = template.Must(template.New("t").Funcs(template.FuncMap{
   <xccdf-1.2:version time="{{ .GeneratedAt.Format "2006-01-02T15:04:05Z" }}">1</xccdf-1.2:version>
   <xccdf-1.2:Profile id="{{ x .ProfileID }}" extends="{{ x .Extends }}">
     <xccdf-1.2:title override="true">{{ x .Title }}</xccdf-1.2:title>
+{{- range .Select }}
+    <xccdf-1.2:select idref="{{ x . }}" selected="true"/>
+{{- end }}
 {{- range .Deselect }}
     <xccdf-1.2:select idref="{{ x . }}" selected="false"/>
 {{- end }}
@@ -57,6 +63,14 @@ func Tailoring(s TailoringSpec) ([]byte, error) {
 	d := append([]string(nil), s.Deselect...)
 	sort.Strings(d)
 	s.Deselect = d
+	sel := append([]string(nil), s.Select...)
+	sort.Strings(sel)
+	s.Select = slices.Compact(sel)
+	for _, id := range s.Select {
+		if slices.Contains(s.Deselect, id) {
+			return nil, fmt.Errorf("tailoring: rule %s is both selected and deselected", id)
+		}
+	}
 	vals := make([]setValue, 0, len(s.SetValues))
 	for id, v := range s.SetValues {
 		vals = append(vals, setValue{id, v})

@@ -177,8 +177,13 @@ variable "vsphere_template_folder" {
 }
 
 variable "vsphere_base_templates" {
-  type        = map(string)
-  default     = { "ubuntu-24.04" = "base/ubuntu-24.04-cloudimg", "rocky-9" = "base/rocky-9-genericcloud" }
+  type = map(string)
+  default = {
+    "ubuntu-24.04" = "base/ubuntu-24.04-cloudimg"
+    "rocky-9"      = "base/rocky-9-genericcloud"
+    "rhel-8"       = "base/rhel-8-kvm" # Red Hat KVM guest image (qcow2 from access.redhat.com), imported as a template
+    "rhel-9"       = "base/rhel-9-kvm"
+  }
   description = "Upstream cloud images imported as templates (cloud-init with the VMware datasource)."
 }
 
@@ -186,6 +191,21 @@ variable "vsphere_build_ssh_pubkey" {
   type        = string
   default     = ""
   description = "Per-run build key (CI generates it); injected through guestinfo."
+}
+
+# RHEL on vSphere registers with Red Hat for the build and unregisters at
+# seal. AWS and Azure RHEL images are pay-as-you-go and use Red Hat's cloud
+# update infrastructure (RHUI), so they need no registration.
+variable "rhsm_org" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+
+variable "rhsm_activation_key" {
+  type      = string
+  default   = ""
+  sensitive = true
 }
 
 variable "vsphere_build_ssh_key_file" {
@@ -208,12 +228,18 @@ locals {
     "azure-rocky-9"        = { distro = "rocky-9", provider = "azure" }
     "vsphere-ubuntu-24.04" = { distro = "ubuntu-24.04", provider = "vsphere" }
     "vsphere-rocky-9"      = { distro = "rocky-9", provider = "vsphere" }
+    "aws-rhel-8"           = { distro = "rhel-8", provider = "aws" }
+    "aws-rhel-9"           = { distro = "rhel-9", provider = "aws" }
+    "azure-rhel-8"         = { distro = "rhel-8", provider = "azure" }
+    "azure-rhel-9"         = { distro = "rhel-9", provider = "azure" }
+    "vsphere-rhel-8"       = { distro = "rhel-8", provider = "vsphere" }
+    "vsphere-rhel-9"       = { distro = "rhel-9", provider = "vsphere" }
   }
 
   tags = {
     "forge:managed"       = "true"
     "forge:image-version" = var.image_version
-    "forge:baseline"      = "cis-l1"
+    "forge:baseline"      = "cis-l1-curated"
   }
 
   vsphere_userdata = base64encode(<<-EOT
@@ -352,6 +378,56 @@ build {
     tags = merge(local.tags, { "forge:distro" = "rocky-9", "Name" = "forge-rocky-9-${var.image_version}" })
   }
 
+  source "amazon-ebs.aws" {
+    name         = "aws-rhel-8"
+    ami_name     = "forge-rhel-8-cis-l1-${var.image_version}-${local.stamp}"
+    ssh_username = "ec2-user"
+    source_ami_filter {
+      filters = {
+        name                = "RHEL-8.*_HVM-*-x86_64-*-Hourly2-GP3"
+        virtualization-type = "hvm"
+        root-device-type    = "ebs"
+        architecture        = "x86_64"
+      }
+      owners      = ["309956199498"] # Red Hat; VERIFY before first build
+      most_recent = true
+    }
+    launch_block_device_mappings {
+      device_name           = "/dev/sda1"
+      volume_size           = 20
+      volume_type           = "gp3"
+      encrypted             = true
+      kms_key_id            = var.kms_key_id
+      delete_on_termination = true
+    }
+    tags = merge(local.tags, { "forge:distro" = "rhel-8", "Name" = "forge-rhel-8-${var.image_version}" })
+  }
+
+  source "amazon-ebs.aws" {
+    name         = "aws-rhel-9"
+    ami_name     = "forge-rhel-9-cis-l1-${var.image_version}-${local.stamp}"
+    ssh_username = "ec2-user"
+    source_ami_filter {
+      filters = {
+        name                = "RHEL-9.*_HVM-*-x86_64-*-Hourly2-GP3"
+        virtualization-type = "hvm"
+        root-device-type    = "ebs"
+        architecture        = "x86_64"
+      }
+      owners      = ["309956199498"] # Red Hat; VERIFY before first build
+      most_recent = true
+    }
+    launch_block_device_mappings {
+      device_name           = "/dev/sda1"
+      volume_size           = 20
+      volume_type           = "gp3"
+      encrypted             = true
+      kms_key_id            = var.kms_key_id
+      delete_on_termination = true
+    }
+    tags = merge(local.tags, { "forge:distro" = "rhel-9", "Name" = "forge-rhel-9-${var.image_version}" })
+  }
+
   # ---- Azure (publishes to an Azure Compute Gallery) ----
   source "azure-arm.azure" {
     name            = "azure-ubuntu-24.04"
@@ -394,6 +470,42 @@ build {
     }
   }
 
+  source "azure-arm.azure" {
+    name            = "azure-rhel-8"
+    image_publisher = "RedHat" # pay-as-you-go; VERIFY sku with az vm image list --publisher RedHat --offer RHEL
+    image_offer     = "RHEL"
+    image_sku       = "8-lvm-gen2"
+    shared_image_gallery_destination {
+      subscription         = var.azure_subscription_id
+      resource_group       = var.azure_gallery_resource_group
+      gallery_name         = var.azure_gallery_name
+      image_name           = "rhel-8-cis-l1"
+      image_version        = var.image_version
+      storage_account_type = "Standard_ZRS"
+      target_region {
+        name = var.azure_location
+      }
+    }
+  }
+
+  source "azure-arm.azure" {
+    name            = "azure-rhel-9"
+    image_publisher = "RedHat" # pay-as-you-go; VERIFY sku with az vm image list --publisher RedHat --offer RHEL
+    image_offer     = "RHEL"
+    image_sku       = "9-lvm-gen2"
+    shared_image_gallery_destination {
+      subscription         = var.azure_subscription_id
+      resource_group       = var.azure_gallery_resource_group
+      gallery_name         = var.azure_gallery_name
+      image_name           = "rhel-9-cis-l1"
+      image_version        = var.image_version
+      storage_account_type = "Standard_ZRS"
+      target_region {
+        name = var.azure_location
+      }
+    }
+  }
+
   # ---- vSphere (template in a folder) ----
   source "vsphere-clone.vsphere" {
     name     = "vsphere-ubuntu-24.04"
@@ -407,9 +519,40 @@ build {
     vm_name  = "forge-rocky-9-cis-l1-${var.image_version}"
   }
 
+  source "vsphere-clone.vsphere" {
+    name     = "vsphere-rhel-8"
+    template = var.vsphere_base_templates["rhel-8"]
+    vm_name  = "forge-rhel-8-cis-l1-${var.image_version}"
+  }
+
+  source "vsphere-clone.vsphere" {
+    name     = "vsphere-rhel-9"
+    template = var.vsphere_base_templates["rhel-9"]
+    vm_name  = "forge-rhel-9-cis-l1-${var.image_version}"
+  }
+
   # 0. Let first-boot cloud-init (and its package locks) finish.
   provisioner "shell" {
     inline = ["cloud-init status --wait > /dev/null || true"]
+  }
+
+  # 0a. RHEL on vSphere: register with Red Hat for package access (forge_seal
+  # unregisters). The values come from the env file, not the command line.
+  provisioner "shell" {
+    only             = ["vsphere-clone.vsphere-rhel-8", "vsphere-clone.vsphere-rhel-9"]
+    environment_vars = ["RHSM_ORG=${var.rhsm_org}", "RHSM_KEY=${var.rhsm_activation_key}"]
+    use_env_var_file = true
+    inline = [
+      "[ -n \"$RHSM_ORG\" ] && [ -n \"$RHSM_KEY\" ] || { echo 'set rhsm_org and rhsm_activation_key'; exit 1; }",
+      "sudo subscription-manager register --org \"$RHSM_ORG\" --activationkey \"$RHSM_KEY\"",
+    ]
+  }
+
+  # 0b. RHEL 8: platform-python is 3.6, too old for current ansible-core on
+  # targets; group_vars points ansible_python_interpreter at python3.12.
+  provisioner "shell" {
+    only   = ["amazon-ebs.aws-rhel-8", "azure-arm.azure-rhel-8", "vsphere-clone.vsphere-rhel-8"]
+    inline = ["sudo dnf -y install python3.12"]
   }
 
   # 1. Prepare

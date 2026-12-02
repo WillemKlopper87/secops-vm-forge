@@ -23,7 +23,8 @@ vuln:
 
 # ---- Image factory (Phase 1) ----------------------------------------------
 
-# Regenerate OpenSCAP tailoring files after changing catalog imageExceptions.
+# Regenerate OpenSCAP tailoring files after changing catalog imageExceptions,
+# imageAdditions or distro oscapValues.
 tailor:
 	go run ./cmd/forge-imagereg tailor -catalog catalog/catalog.yaml -out infra/oscap
 

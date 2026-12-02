@@ -1,5 +1,6 @@
 // Package tailor turns the catalog into OpenSCAP tailoring files: one per
-// (distro, OSCAP base), each deselecting that distro's image exceptions.
+// (distro, OSCAP base), each selecting that distro's image additions and
+// deselecting its image exceptions.
 package tailor
 
 import (
@@ -27,8 +28,9 @@ func Generate(cat *catalog.Catalog) (map[string][]byte, error) {
 				ProfileID:   catalog.TailoredProfileID(base),
 				Extends:     d.OSCAPProfiles[base],
 				Title:       fmt.Sprintf("Forge %s (%s, catalog %s)", base, d.Name, cat.Version),
+				Select:      cat.ImageAdditionRules(d.ID),
 				Deselect:    cat.ImageExceptionRules(d.ID),
-				SetValues:   fullValueIDs(d.OSCAPValues),
+				SetValues:   fullValueIDs(cat.ImageValues(d.ID)),
 				GeneratedAt: stamp,
 			})
 			if err != nil {

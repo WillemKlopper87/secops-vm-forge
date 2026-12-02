@@ -10,17 +10,17 @@
 - name: Check Falcon inputs
   ansible.builtin.assert:
     that:
-      - falcon_sensor_url[forge_distro_cfg.family] != 'REPLACE'
-      - falcon_sensor_sha256[forge_distro_cfg.family] | length == 64
+      - falcon_sensor_url[forge_distro_cfg.falcon_pkg] != 'REPLACE'
+      - falcon_sensor_sha256[forge_distro_cfg.falcon_pkg] | length == 64
       - falcon_cid | length > 0
     fail_msg: Set falcon_sensor_url/sha256 in group_vars and FALCON_CID in the CI environment
   no_log: true
 
 - name: Download Falcon sensor
   ansible.builtin.get_url:
-    url: "{{ falcon_sensor_url[forge_distro_cfg.family] }}"
+    url: "{{ falcon_sensor_url[forge_distro_cfg.falcon_pkg] }}"
     dest: "/var/lib/forge-build/falcon-sensor.{{ 'deb' if forge_distro_cfg.family == 'debian' else 'rpm' }}"
-    checksum: "sha256:{{ falcon_sensor_sha256[forge_distro_cfg.family] }}"
+    checksum: "sha256:{{ falcon_sensor_sha256[forge_distro_cfg.falcon_pkg] }}"
     headers: "{{ falcon_download_headers }}"
     mode: "0600"
   no_log: true

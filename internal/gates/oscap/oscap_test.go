@@ -69,3 +69,24 @@ func TestTailoringAndIndex(t *testing.T) {
 		t.Fatalf("bad index: %+v", idx)
 	}
 }
+
+func TestTailoringSelectsAdditions(t *testing.T) {
+	b, err := Tailoring(TailoringSpec{
+		ID: "t", ProfileID: "p", Extends: "base",
+		Select:   []string{"rule_b", "rule_a", "rule_a"},
+		Deselect: []string{"rule_x"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Count(s, `idref="rule_a" selected="true"`) != 1 || !strings.Contains(s, `idref="rule_b" selected="true"`) {
+		t.Errorf("additions not selected once each:\n%s", s)
+	}
+	if !strings.Contains(s, `idref="rule_x" selected="false"`) {
+		t.Errorf("exception not deselected:\n%s", s)
+	}
+	if _, err := Tailoring(TailoringSpec{ID: "t", ProfileID: "p", Extends: "base", Select: []string{"r"}, Deselect: []string{"r"}}); err == nil {
+		t.Error("a rule both selected and deselected must be refused")
+	}
+}

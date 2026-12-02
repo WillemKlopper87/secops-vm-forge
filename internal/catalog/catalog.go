@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
@@ -23,6 +24,24 @@ type Catalog struct {
 	// role (e.g. bootloader password on headless cloud VMs). They are
 	// removed from the tailored profile used for remediation and scanning.
 	ImageExceptions []ImageException `json:"imageExceptions"`
+	// ImageAdditions are rules selected on top of the upstream profile (for
+	// example curated CIS Level 2 controls), with any XCCDF values they need.
+	// Like exceptions, each one carries a reason, an approver and a review date.
+	ImageAdditions []ImageAddition `json:"imageAdditions"`
+}
+
+// ImageAddition is an entry in the curated additions register.
+type ImageAddition struct {
+	ID          string   `json:"id"`
+	Description string   `json:"description"`
+	Threat      string   `json:"threat"` // the attack technique the rules counter
+	RuleIDs     []string `json:"ruleIds"`
+	// Values sets XCCDF variables the rules depend on, by short ID
+	// (var_system_crypto_policy -> DEFAULT:NO-SHA1).
+	Values     map[string]string `json:"values,omitempty"`
+	Distros    []string          `json:"distros,omitempty"` // empty = all distros
+	ApprovedBy string            `json:"approvedBy"`
+	ReviewBy   string            `json:"reviewBy"` // YYYY-MM-DD
 }
 
 type ImageException struct {
@@ -78,6 +97,38 @@ func (c *Catalog) ImageExceptionRules(distroID string) []string {
 	for _, e := range c.ImageExceptions {
 		if len(e.Distros) == 0 || slices.Contains(e.Distros, distroID) {
 			out = append(out, e.RuleIDs...)
+		}
+	}
+	return out
+}
+
+// ImageAdditionRules returns the rule IDs selected in images of distroID on
+// top of the upstream profile.
+func (c *Catalog) ImageAdditionRules(distroID string) []string {
+	var out []string
+	for _, a := range c.ImageAdditions {
+		if len(a.Distros) == 0 || slices.Contains(a.Distros, distroID) {
+			out = append(out, a.RuleIDs...)
+		}
+	}
+	return out
+}
+
+// ImageValues returns every XCCDF variable (short ID -> value) set in images
+// of distroID: the distro's oscapValues plus those of its additions. check()
+// guarantees no two sources disagree.
+func (c *Catalog) ImageValues(distroID string) map[string]string {
+	out := map[string]string{}
+	if d := c.Distro(distroID); d != nil {
+		for k, v := range d.OSCAPValues {
+			out[k] = v
+		}
+	}
+	for _, a := range c.ImageAdditions {
+		if len(a.Distros) == 0 || slices.Contains(a.Distros, distroID) {
+			for k, v := range a.Values {
+				out[k] = v
+			}
 		}
 	}
 	return out
@@ -173,11 +224,17 @@ func (c *Catalog) check() error {
 		if e.Justification == "" || e.ApprovedBy == "" || e.ReviewBy == "" || len(e.RuleIDs) == 0 {
 			return fmt.Errorf("catalog: image exception %s needs ruleIds, justification, approvedBy and reviewBy", e.ID)
 		}
+		if _, err := time.Parse(time.DateOnly, e.ReviewBy); err != nil {
+			return fmt.Errorf("catalog: image exception %s reviewBy %q is not YYYY-MM-DD", e.ID, e.ReviewBy)
+		}
 		for _, d := range e.Distros {
 			if c.Distro(d) == nil {
 				return fmt.Errorf("catalog: image exception %s names unknown distro %s", e.ID, d)
 			}
 		}
+	}
+	if err := c.checkAdditions(); err != nil {
+		return err
 	}
 	for _, r := range c.Roles {
 		for _, d := range c.Distros {
@@ -202,6 +259,58 @@ func (c *Catalog) check() error {
 		for _, t := range c.Targets {
 			if p.Sizes[t.Provider] == "" {
 				return fmt.Errorf("catalog: compute profile %s has no size for provider %s", p.ID, t.Provider)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Catalog) checkAdditions() error {
+	ids := map[string]bool{}
+	for _, a := range c.ImageAdditions {
+		if a.ID == "" || ids[a.ID] {
+			return fmt.Errorf("catalog: image addition ID %q is empty or repeated", a.ID)
+		}
+		ids[a.ID] = true
+		if a.Threat == "" || a.ApprovedBy == "" || a.ReviewBy == "" || len(a.RuleIDs) == 0 {
+			return fmt.Errorf("catalog: image addition %s needs ruleIds, threat, approvedBy and reviewBy", a.ID)
+		}
+		if _, err := time.Parse(time.DateOnly, a.ReviewBy); err != nil {
+			return fmt.Errorf("catalog: image addition %s reviewBy %q is not YYYY-MM-DD", a.ID, a.ReviewBy)
+		}
+		for _, d := range a.Distros {
+			if c.Distro(d) == nil {
+				return fmt.Errorf("catalog: image addition %s names unknown distro %s", a.ID, d)
+			}
+		}
+		for k, v := range a.Values {
+			if !oscapValueKey.MatchString(k) || !oscapValueVal.MatchString(v) {
+				return fmt.Errorf("catalog: image addition %s has an invalid values entry %q: %q", a.ID, k, v)
+			}
+		}
+	}
+	// Per distro: a rule can't be both added and excepted, and two sources
+	// can't set the same variable to different values.
+	for _, d := range c.Distros {
+		excepted := c.ImageExceptionRules(d.ID)
+		for _, r := range c.ImageAdditionRules(d.ID) {
+			if slices.Contains(excepted, r) {
+				return fmt.Errorf("catalog: rule %s is both an image addition and an image exception on %s", r, d.ID)
+			}
+		}
+		seen := map[string]string{}
+		for k, v := range d.OSCAPValues {
+			seen[k] = v
+		}
+		for _, a := range c.ImageAdditions {
+			if len(a.Distros) > 0 && !slices.Contains(a.Distros, d.ID) {
+				continue
+			}
+			for k, v := range a.Values {
+				if prev, ok := seen[k]; ok && prev != v {
+					return fmt.Errorf("catalog: %s sets %s=%q on %s, which is already %q", a.ID, k, v, d.ID, prev)
+				}
+				seen[k] = v
 			}
 		}
 	}

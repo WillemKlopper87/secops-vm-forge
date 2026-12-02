@@ -24,7 +24,11 @@ is remediated is exactly what is checked. Image-wide exceptions live in
 `catalog/catalog.yaml` (`imageExceptions`, each with justification, approver
 and review date). Choices the CIS profile leaves open are set per distro in
 `oscapValues`: Ubuntu sets `var_network_filtering_service: ufw`, so remediation
-configures ufw rather than adding nftables. `make tailor` regenerates
+configures ufw rather than adding nftables. Curated rules selected on top of
+CIS Level 1 (Security's "CIS Level 1 + curated Level 2" baseline) live in
+`imageAdditions`, with the threat each counters, any XCCDF values they need,
+an approver and a review date; a rule can't be both added and excepted.
+`make tailor` regenerates
 `oscap/*.xml`, and `go test ./infra` fails if they're stale.
 
 Evidence kept per build in `build/evidence/<source>-<version>/` on the build
@@ -103,6 +107,13 @@ Packer template.
 - **Rule IDs** for the three developer exceptions and two image exceptions.
   Step 2 checks them against the real datastream and names any that are wrong.
 - Rocky AMI owner ID and root device name in `packer/forge.pkr.hcl`.
+- **RHEL**: the Red Hat AMI name filters and Azure SKUs (`8-lvm-gen2`,
+  `9-lvm-gen2`) in `packer/forge.pkr.hcl`; both are pay-as-you-go and use
+  RHUI. vSphere RHEL builds register with an activation key (`rhsm_org`,
+  `rhsm_activation_key`, sensitive Packer variables) and unregister at seal.
+  RHEL 8 builds install python3.12 first because platform-python 3.6 is too
+  old for current ansible-core. The curated additions are checked against
+  each RHEL datastream at step 2 of the first build.
 - `falconctl -g --aid` wording on your sensor version (seal asserts no
   32-hex AID appears in its output).
 - First-pass CIS failures. Expect some. Each one is either fixed in a role or
@@ -140,14 +151,14 @@ Phase 2 work in a Go adapter implementing `activities.Provisioner`.
 
 Prerequisites, all VERIFY before the first build:
 
-- **Azure**: gallery image definitions `ubuntu-24.04-cis-l1` and
-  `rocky-9-cis-l1` created with `--security-type TrustedLaunch` (the VM module
+- **Azure**: gallery image definitions `ubuntu-24.04-cis-l1`,
+  `rocky-9-cis-l1`, `rhel-8-cis-l1` and `rhel-9-cis-l1` created with `--security-type TrustedLaunch` (the VM module
   enables secure boot and vTPM); encryption at host registered on the
   subscription; the Rocky Marketplace terms accepted for the build
   subscription (`az vm image terms accept --publisher resf ...`); Rocky
   publisher/offer/SKU confirmed.
 - **vSphere**: base templates imported from the upstream cloud images (Ubuntu
-  cloud image OVA, Rocky GenericCloud) with cloud-init's VMware datasource
+  cloud image OVA, Rocky GenericCloud, RHEL KVM guest image) with cloud-init's VMware datasource
   (guestinfo); a build port group reachable from the DC runner; quarantine and
   access port groups; an S3-compatible state store (set `AWS_ENDPOINT_URL_S3`
   for the worker).

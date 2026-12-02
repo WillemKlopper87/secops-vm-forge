@@ -32,6 +32,26 @@ distros:
     oscapProfiles:
       server: xccdf_org.ssgproject.content_profile_cis_server_l1
       workstation: xccdf_org.ssgproject.content_profile_cis_workstation_l1
+  # RHEL: Red Hat's scap-security-guide package. RHEL 8 is in maintenance
+  # support until May 2029; RHEL 9 is the default for new workloads.
+  - id: rhel-8
+    name: Red Hat Enterprise Linux 8
+    family: rhel
+    mac: selinux
+    ssgDatastream: /usr/share/xml/scap/ssg/content/ssg-rhel8-ds.xml
+    minEvaluatedRules: 150
+    oscapProfiles:
+      server: xccdf_org.ssgproject.content_profile_cis_server_l1
+      workstation: xccdf_org.ssgproject.content_profile_cis_workstation_l1
+  - id: rhel-9
+    name: Red Hat Enterprise Linux 9
+    family: rhel
+    mac: selinux
+    ssgDatastream: /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+    minEvaluatedRules: 150
+    oscapProfiles:
+      server: xccdf_org.ssgproject.content_profile_cis_server_l1
+      workstation: xccdf_org.ssgproject.content_profile_cis_workstation_l1
 
 # Image-level Exceptions Register: deselected for every role on the listed
 # distros. Each entry needs a justification, an approver and a review date.
@@ -50,6 +70,77 @@ imageExceptions:
     ruleIds: [xccdf_org.ssgproject.content_rule_sshd_limit_user_access]
     approvedBy: TBD-security-architecture
     reviewBy: "2027-05-31"
+
+# Image-level Additions Register: curated rules (mostly CIS Level 2) selected
+# on top of the Level 1 profile, from Security's "CIS Level 1 + Curated
+# Level 2" baseline. Same governance as exceptions; `forge-imagereg tailor
+# -datastream ...` fails the build if a rule or variable is missing from the
+# distro's content. Rules the proposal listed that are already in CIS Level 1
+# (sudo re-authentication and log file, core dumps, AIDE) are not repeated.
+imageAdditions:
+  - id: ADD-IMG-001
+    description: Disable uncommon network protocol modules (dccp, sctp, rds, tipc)
+    threat: Local privilege escalation through rarely used, historically vulnerable kernel protocol code.
+    ruleIds:
+      - xccdf_org.ssgproject.content_rule_kernel_module_dccp_disabled
+      - xccdf_org.ssgproject.content_rule_kernel_module_sctp_disabled
+      - xccdf_org.ssgproject.content_rule_kernel_module_rds_disabled
+      - xccdf_org.ssgproject.content_rule_kernel_module_tipc_disabled
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-002
+    description: Restrict kernel log access (kernel.dmesg_restrict=1)
+    threat: Kernel address and driver details leaked through dmesg to help exploit development.
+    ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_dmesg_restrict]
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-003
+    description: Hide kernel pointers from all users (kernel.kptr_restrict=2)
+    threat: Kernel address leaks that defeat KASLR in local privilege escalation.
+    ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_kptr_restrict]
+    distros: [rocky-9, rhel-8, rhel-9]   # not in the Ubuntu 24.04 content
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-004
+    description: No core dumps from setuid programs (fs.suid_dumpable=0)
+    threat: Credential and token harvesting from memory dumps of privileged processes.
+    ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_fs_suid_dumpable]
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-005
+    description: Audit kernel module load and unload
+    threat: Rootkit loading and attempts to unload the Falcon sensor or other security modules.
+    ruleIds:
+      - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_init
+      - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_finit
+      - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_delete
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-006
+    description: Audit every use of sudo
+    threat: Privilege escalation and abuse of administrative access without a high-signal record.
+    ruleIds: [xccdf_org.ssgproject.content_rule_audit_rules_privileged_commands_sudo]
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-007
+    description: Audit from early boot (audit=1, audit_backlog_limit=8192)
+    threat: Activity before auditd starts, and dropped events under load, blinding the SIEM.
+    ruleIds:
+      - xccdf_org.ssgproject.content_rule_grub2_audit_argument
+      - xccdf_org.ssgproject.content_rule_grub2_audit_backlog_limit_argument
+    values:
+      var_audit_backlog_limit: "8192"
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
+  - id: ADD-IMG-008
+    description: System-wide crypto policy DEFAULT:NO-SHA1
+    threat: Downgrade to SHA-1 signatures in TLS, SSH and package verification.
+    ruleIds: [xccdf_org.ssgproject.content_rule_configure_crypto_policy]
+    values:
+      var_system_crypto_policy: "DEFAULT:NO-SHA1"
+    distros: [rocky-9, rhel-8, rhel-9]   # Ubuntu has no system crypto policies
+    approvedBy: TBD-security-architecture
+    reviewBy: "2027-06-30"
 
 targets:
   - id: aws-eu-west-1

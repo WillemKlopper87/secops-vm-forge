@@ -2,7 +2,7 @@
 # Golden image build settings. Values marked REPLACE must be set (pinned
 # version + SHA-256) before the first build; roles assert on them.
 
-# Set by Packer per source: ubuntu-24.04 | rocky-9
+# Set by Packer per source: ubuntu-24.04 | rocky-9 | rhel-8 | rhel-9
 forge_distro: ""
 forge_image_version: "dev"
 forge_build_user: ""                    # SSH user of the source image (ubuntu / rocky / packer)
@@ -23,13 +23,31 @@ forge_distros:
     ssg_source: upstream
     ssg_datastream: /usr/share/forge/ssg/ssg-ubuntu2404-ds.xml
     ssg_ds_name: ssg-ubuntu2404-ds.xml
+    falcon_pkg: deb
   rocky-9:
     family: rhel
     ssg_source: distro
     ssg_datastream: /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
     ssg_ds_name: ssg-rl9-ds.xml
+    falcon_pkg: el9
+  rhel-8:
+    family: rhel
+    ssg_source: distro
+    ssg_datastream: /usr/share/xml/scap/ssg/content/ssg-rhel8-ds.xml
+    ssg_ds_name: ssg-rhel8-ds.xml
+    falcon_pkg: el8
+    # RHEL 8's platform-python is 3.6, older than current ansible-core
+    # supports on targets; Packer installs python3.12 first (forge.pkr.hcl).
+    python: /usr/bin/python3.12
+  rhel-9:
+    family: rhel
+    ssg_source: distro
+    ssg_datastream: /usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+    ssg_ds_name: ssg-rhel9-ds.xml
+    falcon_pkg: el9
 
 forge_distro_cfg: "{{ forge_distros[forge_distro] }}"
+ansible_python_interpreter: "{{ (forge_distros[forge_distro] | default({})).python | default('auto_silent') }}"
 
 # Image base profile. Images are hardened to the server baseline; the
 # workstation overlay (Phase 4) layers desktop changes at provision time.
@@ -45,12 +63,15 @@ forge_ssg_sha256: "765e84bdce7f9055f9b9c2dd0ee2b713d4255f8eec94eac6d35ea4973c289
 
 # CrowdStrike Falcon sensor, from your internal artifact store (download it
 # once from the Falcon console / sensor-download API and pin its SHA-256).
+# Keyed by forge_distros[*].falcon_pkg.
 falcon_sensor_url:
-  debian: "REPLACE"                     # .../falcon-sensor_<ver>_amd64.deb
-  rhel: "REPLACE"                       # .../falcon-sensor-<ver>.el9.x86_64.rpm
+  deb: "REPLACE"                        # .../falcon-sensor_<ver>_amd64.deb
+  el9: "REPLACE"                        # .../falcon-sensor-<ver>.el9.x86_64.rpm
+  el8: "REPLACE"                        # .../falcon-sensor-<ver>.el8.x86_64.rpm
 falcon_sensor_sha256:
-  debian: "REPLACE"
-  rhel: "REPLACE"
+  deb: "REPLACE"
+  el9: "REPLACE"
+  el8: "REPLACE"
 # Secrets come from the CI environment, never from this file.
 falcon_cid: "{{ lookup('ansible.builtin.env', 'FALCON_CID') }}"
 falcon_provisioning_token: "{{ lookup('ansible.builtin.env', 'FALCON_PROVISIONING_TOKEN', default='') }}"

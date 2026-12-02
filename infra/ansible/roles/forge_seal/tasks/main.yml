@@ -33,6 +33,19 @@
     that: not (forge_seal_aid.stdout is search('[0-9a-f]{32}'))
     fail_msg: "A Falcon AID is still set ({{ forge_seal_aid.stdout }}); refusing to seal"
 
+# --- Red Hat subscription (vSphere RHEL builds register in Packer step 0a) ---
+- name: Unregister from Red Hat
+  when: forge_distro is match('rhel-') and forge_provider == 'vsphere'
+  block:
+    - name: Unregister the build VM
+      ansible.builtin.command: subscription-manager unregister
+      register: forge_seal_rhsm
+      changed_when: forge_seal_rhsm.rc == 0
+      failed_when: forge_seal_rhsm.rc not in [0, 1]   # 1 = not registered
+    - name: Remove local subscription data
+      ansible.builtin.command: subscription-manager clean
+      changed_when: true
+
 # --- Log forwarding and inventory state --------------------------------------
 - name: Stop rsyslog and osqueryd
   ansible.builtin.systemd_service:
