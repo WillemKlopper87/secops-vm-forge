@@ -348,7 +348,9 @@ func (a *LocalAuth) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		fail(loginFailed)
 		return
 	}
-	a.clearFailures(ctx, email)
+	// The count is not cleared here: password and TOTP attempts share one
+	// budget until completeLogin, so someone with the password cannot keep
+	// guessing codes by signing in again.
 	// The password is right: from here the person may learn the account state.
 	switch u.Status {
 	case store.UserPending:
@@ -374,8 +376,8 @@ var errLocked = errors.New("account locked")
 // reserveAttempt counts a sign-in attempt before its secret is checked, in
 // one transaction with the lock check, so parallel guesses cannot all slip
 // in before the first failures are recorded. The attempt that reaches the
-// limit sets the lock (and still runs); later ones are refused. A correct
-// password or completed sign-in clears the count.
+// limit sets the lock (and still runs); later ones are refused. Only a
+// completed sign-in (every factor) clears the count.
 func (a *LocalAuth) reserveAttempt(ctx context.Context, email, factor string) bool {
 	locked := false
 	u, err := a.cfg.Store.UpdateUser(ctx, email, func(u *store.User) error {
@@ -396,13 +398,6 @@ func (a *LocalAuth) reserveAttempt(ctx context.Context, email, factor string) bo
 		a.audit(ctx, email, "user-locked", map[string]any{"factor": factor, "until": u.LockedUntil})
 	}
 	return true
-}
-
-func (a *LocalAuth) clearFailures(ctx context.Context, email string) {
-	_, _ = a.cfg.Store.UpdateUser(ctx, email, func(u *store.User) error {
-		u.FailedLogins, u.LockedUntil = 0, time.Time{}
-		return nil
-	})
 }
 
 func (a *LocalAuth) completeLogin(w http.ResponseWriter, r *http.Request, email, next, how string) {

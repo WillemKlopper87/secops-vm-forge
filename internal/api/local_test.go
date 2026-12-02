@@ -393,3 +393,25 @@ func TestPasswordChangeRevokesAndIsLimited(t *testing.T) {
 		t.Fatalf("token survived password change: %d", resp.StatusCode)
 	}
 }
+
+// Someone with the password cannot keep guessing TOTP codes by signing in
+// again: password and code attempts share the limit until sign-in completes.
+func TestMFAGuessesLimitedAcrossLogins(t *testing.T) {
+	e := localServer(t)
+	c := e.browser()
+	secret := e.adminLogin(t, c, "")
+	e.clock.add(30 * time.Second)
+	c = e.browser()
+	for i := range 3 {
+		resp, body := e.post(t, c, "/auth/login", url.Values{"email": {adminEmail}, "password": {adminPW}})
+		if i == 2 { // attempts 5 and 6: the lock is already set
+			wantStatus(t, "password after code guesses", resp, http.StatusSeeOther, body)
+			resp, body = e.post(t, c, "/auth/mfa", url.Values{"code": {totp(t, secret, e.clock.now())}})
+			wantStatus(t, "right code while locked", resp, http.StatusUnauthorized, body)
+			return
+		}
+		wantStatus(t, "password", resp, http.StatusSeeOther, body)
+		resp, body = e.post(t, c, "/auth/mfa", url.Values{"code": {"000000"}})
+		wantStatus(t, "wrong code", resp, http.StatusUnauthorized, body)
+	}
+}
