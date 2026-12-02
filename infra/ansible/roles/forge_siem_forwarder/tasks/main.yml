@@ -53,7 +53,11 @@
     owner: root
     group: root
     mode: "0644"
-    validate: rsyslogd -N1 -f %s
+    # Checked on its own, the snippet lacks the work directory that
+    # rsyslog.conf sets (imfile and the disk queue need one), so wrap it.
+    validate: >-
+      sh -c 'c="$1.check" && printf "global(workDirectory=\"/tmp\")\ninclude(file=\"$1\")\n" > "$c"
+      && rsyslogd -N1 -f "$c"; r=$?; rm -f "$c"; exit $r' validate %s
   notify: Restart rsyslog
 
 - name: Enable rsyslog

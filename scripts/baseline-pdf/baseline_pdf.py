@@ -25,7 +25,8 @@ from reportlab.platypus import (CondPageBreak, KeepTogether, PageBreak, Paragrap
 repo, out = sys.argv[1], sys.argv[2]
 import json
 CIS = json.load(open(sys.argv[3], encoding="utf-8"))  # from cis_extract.py
-CIS_SRC = {"ubuntu-24.04": "ubuntu-24.04", "rocky-9": "rhel-9", "rhel-8": "rhel-8", "rhel-9": "rhel-9"}
+CIS_SRC = {"ubuntu-24.04": "ubuntu-24.04", "rocky-9": "rocky-9" if "rocky-9" in CIS else "rhel-9",
+           "rhel-8": "rhel-8", "rhel-9": "rhel-9"}
 CIS_SECTIONS = {"1": "Initial setup", "2": "Services", "3": "Network", "4": "Host-based firewall",
                 "5": "Access control", "6": "Logging and auditing", "7": "System maintenance"}
 RULE_TO_CONTROL = {}
@@ -376,8 +377,12 @@ leg = [[P("<b>Column</b>", cell), P("<b>Meaning</b>", cell)],
                             "<i>see control N</i> points to the explanation in Part 3.", cell)]]
 story.append(grid(leg, [22 * mm, W - 22 * mm]))
 story.append(Spacer(1, 2 * mm))
-story.append(P("Rocky Linux 9 images use Rocky's own packaged content, which is built from the same ComplianceAsCode "
-               "RHEL 9 rules; its list here is the RHEL 9 list. The first real Rocky scan confirms the exact set.", small))
+if CIS_SRC["rocky-9"] == "rocky-9":
+    story.append(P("Rocky Linux 9's list comes from Rocky's own packaged content (ssg-rl9-ds.xml, the file its images "
+                   "scan with), the same ComplianceAsCode version.", small))
+else:
+    story.append(P("Rocky Linux 9 images use Rocky's own packaged content, which is built from the same ComplianceAsCode "
+                   "RHEL 9 rules; its list here is the RHEL 9 list (set RL9_DS to use Rocky's file).", small))
 
 for d in DISTROS:
     src = CIS[CIS_SRC[d["id"]]]

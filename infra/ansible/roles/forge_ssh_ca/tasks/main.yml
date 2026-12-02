@@ -25,6 +25,26 @@
     group: root
     mode: "0755"
 
+# RHEL 8's OpenSSH reads no drop-in directory by default (Ubuntu 24.04 and
+# EL9 ship this Include already, so the task changes nothing there). At the
+# top of sshd_config the drop-ins win over later lines; the provisioning
+# overlays rely on this directory too.
+- name: Create the sshd drop-in directory
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read sshd drop-ins first
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^\s*Include\s+/etc/ssh/sshd_config\.d/'
+    line: Include /etc/ssh/sshd_config.d/*.conf
+    insertbefore: BOF
+  notify: Reload sshd
+
 # Sorts before ComplianceAsCode's 00-complianceascode-hardening.conf; sshd
 # keeps the first value it reads.
 - name: Configure sshd for certificate login

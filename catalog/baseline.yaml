@@ -319,18 +319,21 @@ sections:
           all: "update-crypto-policies --show"
 
       - id: crypto-no-sha1
-        title: Crypto policy DEFAULT:NO-SHA1
-        level: 2
-        enforcement: none
+        title: Crypto policy without SHA-1, CBC SSH ciphers or weak MACs
+        level: 1
+        enforcement: cis
         distros: [rocky-9, rhel-8, rhel-9]
-        what: The default policy with SHA-1 signatures removed for TLS, SSH and package checks.
+        what: >-
+          The DEFAULT policy plus CIS modules: no SHA-1 signatures (NO-SHA1, and NO-RPMSHA1 for
+          package checks on EL9), no CBC or weak SSH ciphers, no weak MACs.
         why: SHA-1 collisions are practical, so a signature made with it no longer proves who made it.
         how:
-          all: Ubuntu has no system crypto policy; its SSH settings are hardened directly instead.
+          all: >-
+            The CIS Level 1 remediation writes the modules and sets the policy. Forge once added
+            DEFAULT:NO-SHA1 on top (ADD-IMG-008); it was removed on 2 December 2026 because CIS
+            already goes further and the two checks contradicted each other.
         check:
-          all: "update-crypto-policies --show    # DEFAULT:NO-SHA1"
-        ruleIds:
-          - xccdf_org.ssgproject.content_rule_configure_crypto_policy
+          all: "update-crypto-policies --show    # DEFAULT:NO-SHA1:NO-SSHCBC:..."
 
       - id: banners
         title: Login banners carry a warning and no system details

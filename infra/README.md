@@ -113,9 +113,16 @@ Packer template.
   `9-lvm-gen2`) in `packer/forge.pkr.hcl`; both are pay-as-you-go and use
   RHUI. vSphere RHEL builds register with an activation key (`rhsm_org`,
   `rhsm_activation_key`, sensitive Packer variables) and unregister at seal.
-  RHEL 8 builds install python3.12 first because platform-python 3.6 is too
-  old for current ansible-core. The curated additions are checked against
-  each RHEL datastream at step 2 of the first build.
+  RHEL 8's dnf, firewalld and SELinux Python bindings exist only for
+  platform-python 3.6, which ansible-core 2.17+ cannot target, so RHEL 8
+  builds run with ansible-core 2.16: `scripts/image-build.sh` keeps it in
+  `build/ansible-2.16` and passes it to Packer (`ansible_playbook_el8`).
+  RHEL 8's sshd_config does not read `/etc/ssh/sshd_config.d`, so
+  `forge_ssh_ca` adds the `Include` at its top. All three were found by a
+  container run of the RHEL 8 image steps on 2 December 2026 (as was the
+  rsyslog snippet check, which needs a work directory on every distro).
+  The curated additions are checked against each RHEL datastream at step 2
+  of the first build.
 - `falconctl -g --aid` wording on your sensor version (seal asserts no
   32-hex AID appears in its output).
 - First-pass CIS failures. Expect some. Each one is either fixed in a role or

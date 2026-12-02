@@ -3,6 +3,7 @@
 usage: python -I cis_extract.py <dir-with-ds.xml> <out.json>
 """
 import json
+import os
 import re
 import sys
 import defusedxml.ElementTree as ET
@@ -16,6 +17,9 @@ FILES = {
     "rhel-9": ("ssg-rhel9-ds.xml", {
         "l1s": "cis_server_l1", "l2s": "cis", "l1w": "cis_workstation_l1", "l2w": "cis_workstation_l2"}),
     "rhel-8": ("ssg-rhel8-ds.xml", {
+        "l1s": "cis_server_l1", "l2s": "cis", "l1w": "cis_workstation_l1", "l2w": "cis_workstation_l2"}),
+    # Rocky's own package (not in the upstream release); optional.
+    "rocky-9": ("ssg-rl9-ds.xml", {
         "l1s": "cis_server_l1", "l2s": "cis", "l1w": "cis_workstation_l1", "l2w": "cis_workstation_l2"}),
 }
 PFX = "xccdf_org.ssgproject.content_profile_"
@@ -39,6 +43,9 @@ def first_sentence(s, limit=260):
 
 out = {}
 for distro, (fname, profs) in FILES.items():
+    if distro == "rocky-9" and not os.path.exists(f"{SRC}/{fname}"):
+        print("rocky-9: no ssg-rl9-ds.xml, the PDF uses the RHEL 9 list for Rocky")
+        continue
     root = ET.parse(f"{SRC}/{fname}").getroot()
     sel = {}
     titles = {}

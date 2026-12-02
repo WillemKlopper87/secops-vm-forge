@@ -37,7 +37,7 @@ type ImageAddition struct {
 	Threat      string   `json:"threat"` // the attack technique the rules counter
 	RuleIDs     []string `json:"ruleIds"`
 	// Values sets XCCDF variables the rules depend on, by short ID
-	// (var_system_crypto_policy -> DEFAULT:NO-SHA1).
+	// (var_audit_backlog_limit -> 8192).
 	Values     map[string]string `json:"values,omitempty"`
 	Distros    []string          `json:"distros,omitempty"` // empty = all distros
 	ApprovedBy string            `json:"approvedBy"`

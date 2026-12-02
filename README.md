@@ -109,7 +109,7 @@ step (`docker run hello-world`, the inotify limit).
 - Four distros (Ubuntu 24.04, Rocky 9, RHEL 8, RHEL 9) × three targets: 12
   Packer sources. Catalog modules support Ubuntu and Rocky only for now, so
   RHEL VMs get none.
-- Additions register (ADD-IMG-001…008, curated CIS Level 2) and exceptions
+- Additions register (ADD-IMG-001…007, curated CIS Level 2) and exceptions
   register, both compiled into the tailoring files by `forge-imagereg tailor`.
 - AIDE: image database at build, per-host baseline on first boot, daily
   reports to the SIEM.

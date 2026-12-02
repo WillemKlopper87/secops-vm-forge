@@ -64,6 +64,21 @@ for line in "${SELECTED[@]}"; do
     export PKR_VAR_vsphere_build_ssh_pubkey
   fi
 
+  if [ "$distro" = rhel-8 ]; then
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target: use a pinned 2.16 for these builds only.
+    el8="build/ansible-2.16"
+    if [ ! -x "$el8/bin/ansible-playbook" ]; then
+      need python3
+      log "creating $el8 (ansible-core 2.16 for RHEL 8 builds)"
+      run python3 -m venv "$el8"
+      run "$el8/bin/pip" install -q "ansible-core>=2.16,<2.17"
+      run "$el8/bin/ansible-galaxy" collection install -r infra/ansible/requirements.yml
+    fi
+    PKR_VAR_ansible_playbook_el8="$FORGE_ROOT/$el8/bin/ansible-playbook"
+    export PKR_VAR_ansible_playbook_el8
+  fi
+
   ok=1
   run packer build -color=false -only="forge-golden.$builder.$src" infra/packer || ok=""
 

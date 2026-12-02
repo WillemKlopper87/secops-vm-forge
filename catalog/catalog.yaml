@@ -138,15 +138,6 @@ imageAdditions:
       var_audit_backlog_limit: "8192"
     approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
-  - id: ADD-IMG-008
-    description: System-wide crypto policy DEFAULT:NO-SHA1
-    threat: Downgrade to SHA-1 signatures in TLS, SSH and package verification.
-    ruleIds: [xccdf_org.ssgproject.content_rule_configure_crypto_policy]
-    values:
-      var_system_crypto_policy: "DEFAULT:NO-SHA1"
-    distros: [rocky-9, rhel-8, rhel-9]   # Ubuntu has no system crypto policies
-    approvedBy: security-architecture-lead
-    reviewBy: "2027-06-30"
 
 targets:
   - id: aws-eu-west-1

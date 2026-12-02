@@ -30,6 +30,12 @@ if [ -z "${SKIP_LINT:-}" ]; then
   log "yamllint + ansible-lint"
   yamllint -c .yamllint infra/ansible .github
   (cd infra/ansible && ansible-lint)
+  if command -v shellcheck >/dev/null 2>&1; then
+    log "shellcheck"
+    shellcheck -x scripts/*.sh
+  else
+    warn "shellcheck not installed: shell scripts not linted (pip install shellcheck-py)"
+  fi
 else
   warn "lint skipped (SKIP_LINT)"
 fi

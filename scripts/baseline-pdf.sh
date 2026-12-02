@@ -12,10 +12,13 @@
 #             (forge_ssg_version in group_vars, about 175 MB) is downloaded
 #   OUT       default docs/Forge-Hardening-Baseline.pdf
 #   PY        python interpreter, default python3
+#   RL9_DS    Rocky's ssg-rl9-ds.xml (from its scap-security-guide package),
+#             for Rocky's exact list; without it Rocky gets the RHEL 9 list
 #
 # The zip is checked against forge_ssg_sha256 before use. Needs python3 with
-# pyyaml, reportlab and defusedxml. Rocky 9 images use Rocky's packaged
-# content, built from the same RHEL 9 rules; its list uses the RHEL 9 content.
+# pyyaml, reportlab and defusedxml. Rocky's content is a distro package, not
+# in the upstream release: get it with
+#   docker run --rm -v "$PWD:/out" rockylinux/rockylinux:9 sh -c #     'dnf -q -y install scap-security-guide && cp /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml /out/'
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 
@@ -41,6 +44,9 @@ mkdir "$work/ds"
 for f in ssg-ubuntu2404-ds.xml ssg-rhel8-ds.xml ssg-rhel9-ds.xml; do
   unzip -q -j -o "$zip" "scap-security-guide-$ver/$f" -d "$work/ds"
 done
+if [ -n "${RL9_DS:-}" ]; then
+  cp "$RL9_DS" "$work/ds/ssg-rl9-ds.xml"
+fi
 log "extracting CIS Level 1 and Level 2 profiles"
 "$PY" -I scripts/baseline-pdf/cis_extract.py "$work/ds" "$work/cis_rules.json"
 log "writing $OUT"

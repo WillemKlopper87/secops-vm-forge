@@ -36,9 +36,11 @@ forge_distros:
     ssg_datastream: /usr/share/xml/scap/ssg/content/ssg-rhel8-ds.xml
     ssg_ds_name: ssg-rhel8-ds.xml
     falcon_pkg: el8
-    # RHEL 8's platform-python is 3.6, older than current ansible-core
-    # supports on targets; Packer installs python3.12 first (forge.pkr.hcl).
-    python: /usr/bin/python3.12
+    # RHEL 8's dnf, firewalld and SELinux Python bindings exist only for
+    # platform-python 3.6, so modules must run there (python3.12 fails on the
+    # first package or firewall task). ansible-core 2.17+ cannot target 3.6:
+    # RHEL 8 images build with ansible-core 2.16 (scripts/image-build.sh).
+    python: /usr/libexec/platform-python
   rhel-9:
     family: rhel
     ssg_source: distro

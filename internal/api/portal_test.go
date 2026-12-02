@@ -195,7 +195,7 @@ func TestBaselinePage(t *testing.T) {
 	for _, want := range []string{
 		"Hardening baseline", "Rocky Linux 9", `aria-current="page">Developer`,
 		"EXC-IMG-001", "ADD-IMG-001", "EXC-DEV-002", "relaxed on Developer",
-		"getenforce", "xccdf_org.ssgproject.content_profile_cis_server_l1", "DEFAULT:NO-SHA1",
+		"getenforce", "xccdf_org.ssgproject.content_profile_cis_server_l1", "NO-SSHCBC",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page missing %q", want)

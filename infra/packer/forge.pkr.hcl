@@ -62,6 +62,12 @@ variable "ssh_user_ca_pubkey" {
   description = "Vault SSH user CA public key trusted for certificate logins."
 }
 
+variable "ansible_playbook_el8" {
+  type        = string
+  description = "ansible-playbook from ansible-core 2.16, for RHEL 8 builds (scripts/image-build.sh sets it)."
+  default     = "ansible-playbook"
+}
+
 # ---- AWS ----------------------------------------------------------------------
 
 variable "region" {
@@ -548,19 +554,15 @@ build {
     ]
   }
 
-  # 0b. RHEL 8: platform-python is 3.6, too old for current ansible-core on
-  # targets; group_vars points ansible_python_interpreter at python3.12.
-  provisioner "shell" {
-    only   = ["amazon-ebs.aws-rhel-8", "azure-arm.azure-rhel-8", "vsphere-clone.vsphere-rhel-8"]
-    inline = ["sudo dnf -y install python3.12"]
-  }
-
   # 1. Prepare
   provisioner "ansible" {
     playbook_file    = "${local.ansible}/image-prepare.yml"
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["-e", jsonencode({
       forge_distro            = local.builds[source.name].distro
       forge_provider          = local.builds[source.name].provider
@@ -585,6 +587,9 @@ build {
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["-e", jsonencode({
       forge_distro     = local.builds[source.name].distro
       forge_build_name = source.name
@@ -598,6 +603,9 @@ build {
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["--become", "-e", jsonencode({
       forge_distro       = local.builds[source.name].distro
       forge_cis_playbook = abspath("${local.build_dir}/${source.name}/cis-remediation.yml")
@@ -610,6 +618,9 @@ build {
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["-e", jsonencode({
       forge_distro             = local.builds[source.name].distro
       forge_provider           = local.builds[source.name].provider
@@ -627,6 +638,9 @@ build {
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["-e", jsonencode({
       forge_distro     = local.builds[source.name].distro
       forge_build_name = source.name
@@ -646,6 +660,9 @@ build {
     user             = build.User
     use_proxy        = false
     ansible_env_vars = ["ANSIBLE_CONFIG=${local.ansible}/ansible.cfg"]
+    # RHEL 8 modules must run on platform-python 3.6, which ansible-core
+    # 2.17+ cannot target.
+    command = local.builds[source.name].distro == "rhel-8" ? var.ansible_playbook_el8 : "ansible-playbook"
     extra_arguments = ["-e", jsonencode({
       forge_distro     = local.builds[source.name].distro
       forge_provider   = local.builds[source.name].provider
