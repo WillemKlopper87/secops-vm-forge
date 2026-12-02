@@ -158,12 +158,22 @@ SIEM:
 
 | Line | Severity | Meaning |
 |---|---|---|
-| `result=pass percent=… passed=… failed=0 excepted=…` | notice | Every failure is covered by an exception |
-| `result=drift … new_failures=N fixed=M reason="…"` | warning | Rules fail outside the register, or too few rules were evaluated (content no longer matches the OS) |
+| `result=pass percent=â€¦ passed=â€¦ failed=0 excepted=â€¦` | notice | Every failure is covered by an exception |
+| `result=drift â€¦ new_failures=N fixed=M reason="â€¦"` | warning | Rules fail outside the register, or too few rules were evaluated (content no longer matches the OS) |
 | `result=drift rule=<id> state=new\|still_failing` | warning | One per failing rule (at most 50), compared with last week |
-| `result=error reason="…"` | err | The scan could not run |
+| `result=error reason="â€¦"` | err | The scan could not run |
 
 Alert on `forge-compliance` lines with `result=drift` or `result=error`.
+
+The scan also reports to forge-api (`POST /api/v1/compliance/<request-id>`)
+with the report token the VM received in its provisioning callback response
+(`/etc/forge/report.json`, root only, renewed by each report). The portal's
+Fleet page shows the latest result per VM (pass, or drift with the number of
+failing rules and since when; *stale* after 9 days without a report), the
+request page lists the failing rules, and result changes are written to the
+audit log as `compliance-drift` / `compliance-pass`. API clients read it from
+`GET /api/v1/requests/<id>/compliance`. VMs provisioned before this change
+have no report token; they still scan and log to the SIEM.
 
 ## Targets (Phase 4)
 

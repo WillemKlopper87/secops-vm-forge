@@ -163,3 +163,22 @@ func TestFleetShowsHealth(t *testing.T) {
 		t.Fatal("fleet page must show unhealthy hosts with the reason")
 	}
 }
+
+func TestFleetAndDetailShowWeeklyScan(t *testing.T) {
+	e := newServer(t)
+	id := e.submit(t, devA, devSpecHost("dev-scan-01"))
+	ctx := context.Background()
+	if _, err := e.store.RecordCompliance(ctx, store.HostCompliance{RequestID: id, ScannedAt: time.Now().Add(-10 * 24 * time.Hour),
+		ReceivedAt: time.Now(), Result: "drift", Percent: 97.5, Passed: 39, Evaluated: 40,
+		Failed: []string{"xccdf_org.ssgproject.content_rule_<b>x</b>"}, Reason: "1 rule(s) failed outside the Exceptions Register"}); err != nil {
+		t.Fatal(err)
+	}
+	_, fleet := e.page(t, devA, "GET", "/fleet", nil)
+	if !strings.Contains(fleet, ">drift<") || !strings.Contains(fleet, "1 rule(s)") || !strings.Contains(fleet, ">stale<") {
+		t.Fatal("fleet page must show drift, the failing count and a stale scan")
+	}
+	_, detail := e.page(t, devA, "GET", "/requests/"+id, nil)
+	if !strings.Contains(detail, "Weekly compliance scan") || !strings.Contains(detail, "content_rule_&lt;b&gt;x&lt;/b&gt;") {
+		t.Fatal("detail page must list failing rules, escaped")
+	}
+}

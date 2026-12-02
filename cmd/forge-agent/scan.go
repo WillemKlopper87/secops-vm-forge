@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,8 +36,10 @@ func cmdScan(args []string) error {
 	dir := fs.String("dir", "/var/lib/forge/compliance", "results directory (ARF + last result)")
 	bin := fs.String("oscap", "oscap", "oscap binary")
 	maxRules := fs.Int("max-rule-lines", 50, "at most this many per-rule drift lines")
+	report := fs.String("report", "/etc/forge/report.json", "forge-api report grant (from the callback)")
 	fs.Parse(args)
-	return runScan(scanConfig{Request: *req, Dir: *dir, OSCAP: *bin, MaxRuleLines: *maxRules},
+	return runScan(scanConfig{Request: *req, Dir: *dir, OSCAP: *bin, MaxRuleLines: *maxRules,
+		Report: *report, HTTP: &http.Client{Timeout: time.Minute}, RetryDelay: 30 * time.Second},
 		execRun, sysLog, time.Now)
 }
 
@@ -45,6 +48,9 @@ type scanConfig struct {
 	Dir          string
 	OSCAP        string
 	MaxRuleLines int
+	Report       string       // report grant file; reporting is skipped when absent
+	HTTP         *http.Client // for the report to forge-api
+	RetryDelay   time.Duration
 }
 
 // scanRequest is the part of /etc/forge/request.json the scan reads.
@@ -156,11 +162,32 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 		}
 	}
 
-	sb, err := json.MarshalIndent(scanState{At: now().UTC(), Result: result, Score: s}, "", "  ")
+	at := now().UTC()
+	sb, err := json.MarshalIndent(scanState{At: at, Result: result, Score: s}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(statePath, sb, 0o600)
+	if err := os.WriteFile(statePath, sb, 0o600); err != nil {
+		return err
+	}
+
+	// Report to forge-api for the portal. A failure is logged, not fatal:
+	// the scan ran and the SIEM has it; next week's report catches up.
+	if c.Report == "" || c.HTTP == nil {
+		return nil
+	}
+	rep := complianceReport{ScannedAt: at, Result: result, Percent: s.Percent, Passed: s.Passed,
+		Evaluated: s.Evaluated, NotApplicable: s.NotApplicable, Excepted: len(s.ExceptedFails),
+		Failed: s.Failed, Reason: s.Reason}
+	switch err := postReport(c.HTTP, c.Report, rep, c.RetryDelay); {
+	case err == nil:
+		fmt.Println("forge-agent scan: reported to forge-api")
+	case errors.Is(err, os.ErrNotExist):
+		fmt.Println("forge-agent scan: no report grant; not reporting to forge-api")
+	default:
+		_ = log("warning", fmt.Sprintf("report=failed reason=%q", err.Error()))
+	}
+	return nil
 }
 
 func reportError(log logFunc, msg string) error {

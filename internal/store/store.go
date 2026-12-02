@@ -98,6 +98,7 @@ type Store interface {
 	RecordHealth(ctx context.Context, h HostHealth) (changed bool, err error)
 	Health(ctx context.Context, requestIDs []string) (map[string]HostHealth, error)
 
+	ComplianceStore
 	CatalogRequests
 }
 
@@ -120,13 +121,14 @@ func (f Filter) match(r Record) bool {
 // ---- Memory ----------------------------------------------------------------
 
 type Memory struct {
-	mu        sync.Mutex
-	records   map[string]Record
-	callbacks map[string]string // request ID -> callback body SHA-256
-	audit     []AuditEvent
-	health    map[string]HostHealth
-	catalog   map[int64]CatalogRequest
-	catSeq    int64
+	mu         sync.Mutex
+	records    map[string]Record
+	callbacks  map[string]string // request ID -> callback body SHA-256
+	audit      []AuditEvent
+	health     map[string]HostHealth
+	compliance map[string]HostCompliance
+	catalog    map[int64]CatalogRequest
+	catSeq     int64
 }
 
 func NewMemory() *Memory {

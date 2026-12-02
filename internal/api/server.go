@@ -42,6 +42,7 @@ type Server struct {
 	Artifacts   ArtifactStore
 	Auth        Authenticator
 	CallbackKey []byte
+	ReportTTL   time.Duration                   // compliance report token lifetime; DefaultReportTTL when 0
 	Quota       func(owner string) policy.Quota // limits; usage is filled from Store
 	SSH         SSHSigner                       // optional; nil disables certificate renewal
 	Log         *slog.Logger
@@ -67,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/approvals", s.authed(s.approvals))
 	mux.Handle("GET /api/v1/requests/{id}", s.authed(s.status))
 	mux.Handle("GET /api/v1/requests/{id}/audit", s.authed(s.auditLog))
+	mux.Handle("GET /api/v1/requests/{id}/compliance", s.authed(s.complianceStatus))
 	mux.Handle("POST /api/v1/requests/{id}/approval", s.authed(s.approve))
 	mux.Handle("POST /api/v1/requests/{id}/quarantine", s.authed(s.quarantineDecision))
 	mux.Handle("POST /api/v1/requests/{id}/lease", s.authed(s.extendLease))
@@ -74,6 +76,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Called by the VM; authenticated by the one-time callback token, not OIDC.
 	mux.HandleFunc("POST /api/v1/callback/{id}", s.callback)
+	// Weekly compliance reports from the VM; authenticated by its report token.
+	mux.HandleFunc("POST /api/v1/compliance/{id}", s.compliance)
 
 	if rp, ok := s.Auth.(RouteProvider); ok {
 		rp.Routes(mux)
@@ -294,8 +298,14 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
+	// Hand over the weekly report credential here, not in user-data.
+	grant, err := s.reportGrant(id)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
 	s.Log.Info("host callback", "request", id, "ansibleRc", body.AnsibleRC, "remote", r.RemoteAddr)
-	w.WriteHeader(http.StatusAccepted)
+	writeJSON(w, http.StatusAccepted, map[string]any{"report": grant})
 }
 
 // ---- helpers ---------------------------------------------------------------

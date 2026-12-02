@@ -1,15 +1,24 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"maps"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/WillemKlopper87/secops-vm-forge/internal/api"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/callbacktoken"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
 type logLine struct{ prio, msg string }
@@ -23,6 +32,7 @@ type scanHarness struct {
 	rc      int
 	args    []string
 	logs    []logLine
+	now     time.Time
 }
 
 func newScanHarness(t *testing.T, allowed []string, minEval int) *scanHarness {
@@ -40,7 +50,7 @@ func newScanHarness(t *testing.T, allowed []string, minEval int) *scanHarness {
 	if err := os.WriteFile(reqPath, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return &scanHarness{t: t, rc: 2, cfg: scanConfig{
+	return &scanHarness{t: t, rc: 2, now: time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC), cfg: scanConfig{
 		Request: reqPath, Dir: filepath.Join(dir, "compliance"), OSCAP: "oscap", MaxRuleLines: 50,
 	}}
 }
@@ -65,8 +75,12 @@ func (h *scanHarness) run() error {
 		h.logs = append(h.logs, logLine{prio, msg})
 		return nil
 	}
-	now := func() time.Time { return time.Date(2026, 12, 6, 2, 0, 0, 0, time.UTC) }
-	return runScan(h.cfg, fakeRun, log, now)
+	return runScan(h.cfg, fakeRun, log, func() time.Time { return h.now })
+}
+
+func runScanAt(h *scanHarness, at time.Time) error {
+	h.now = at
+	return h.run()
 }
 
 func (h *scanHarness) last() scanState {
@@ -182,5 +196,70 @@ func TestScanSkipsUnprovisionedHost(t *testing.T) {
 	h.cfg.Request = filepath.Join(t.TempDir(), "missing.json")
 	if err := h.run(); err != nil || len(h.logs) != 0 {
 		t.Errorf("err=%v logs=%+v", err, h.logs)
+	}
+}
+
+// The scan reports to the real forge-api handler: shapes match, the token
+// is renewed, and the portal store holds the result.
+func TestScanReportsToForgeAPI(t *testing.T) {
+	key := bytes.Repeat([]byte{5}, 32)
+	mem := store.NewMemory()
+	if err := mem.Create(context.Background(), store.Record{RequestID: "req-1", Owner: "a@x", Hostname: "dev-1",
+		Role: "developer", Tier: "auto-approved", VCPU: 2, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &api.Server{Store: mem, CallbackKey: key, Auth: api.DevAuth{},
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	h := newScanHarness(t, nil, 0)
+	h.cfg.Report = filepath.Join(t.TempDir(), "report.json")
+	h.cfg.HTTP = ts.Client()
+	tok, _ := callbacktoken.IssueReport(key, "req-1", time.Hour, time.Now())
+	if err := saveReportGrant(ts.URL+"/api/v1/callback/req-1", reportGrant{Path: "/api/v1/compliance/req-1", Token: tok}, h.cfg.Report); err != nil {
+		t.Fatal(err)
+	}
+	h.results = map[string]string{"rule_a": "fail", "rule_b": "pass"}
+	// The harness clock is fixed; the API checks scannedAt against now.
+	if err := runScanAt(h, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range h.logs {
+		if strings.Contains(l.msg, "report=failed") {
+			t.Fatalf("report failed: %s", l.msg)
+		}
+	}
+	got, _ := mem.Compliance(context.Background(), []string{"req-1"})
+	if c := got["req-1"]; c.Result != "drift" || len(c.Failed) != 1 || c.Failed[0] != "rule_a" {
+		t.Fatalf("stored = %+v", got)
+	}
+	b, _ := os.ReadFile(h.cfg.Report)
+	var rf reportFile
+	_ = json.Unmarshal(b, &rf)
+	if rf.Token == "" || rf.URL != ts.URL+"/api/v1/compliance/req-1" {
+		t.Errorf("renewed grant = %+v", rf)
+	}
+
+	// Decommissioned: the scan still succeeds, the failure is logged.
+	_ = mem.Deactivate(context.Background(), "req-1", "destroyed")
+	if err := runScanAt(h, time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if last := h.logs[len(h.logs)-1]; !strings.Contains(last.msg, "report=failed") || last.prio != "warning" {
+		t.Errorf("last log = %+v", last)
+	}
+}
+
+func TestSaveReportGrantStaysOnOrigin(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "report.json")
+	for _, g := range []reportGrant{
+		{Path: "//evil.example/api/v1/compliance/x", Token: "t"},
+		{Path: "/api/v1/other", Token: "t"},
+		{Path: "/api/v1/compliance/x", Token: "a b"},
+	} {
+		if err := saveReportGrant("https://forge.internal/api/v1/callback/x", g, p); err == nil {
+			t.Errorf("accepted %+v", g)
+		}
 	}
 }

@@ -26,6 +26,23 @@
   </div>
 </section>
 
+{{with $d.Scan}}
+<section class="card">
+  <div class="card-head">
+    <h2>Weekly compliance scan</h2>
+    {{if eq .Result "pass"}}<span class="state state-ready">pass</span>{{else}}<span class="state state-quarantined">drift</span>{{end}}
+  </div>
+  <p class="muted">Scanned {{ts .ScannedAt}}{{if .Stale}} · <span class="state state-waiting-approval">stale: no report for over 9 days</span>{{end}} · {{printf "%.1f" .Percent}}% ({{.Passed}} passed, {{.Excepted}} documented exception(s), {{.NotApplicable}} not applicable) · reported by the VM itself</p>
+  {{if .Reason}}<p>{{.Reason}}{{if not .DriftSince.IsZero}} · drifting since {{ts .DriftSince}}{{end}}</p>{{end}}
+  {{if .Failed}}
+  <details{{if le (len .Failed) 10}} open{{end}}>
+    <summary>{{len .Failed}} rule(s) failing outside the Exceptions Register</summary>
+    <ul class="mono small">{{range .Failed}}<li>{{.}}</li>{{end}}</ul>
+  </details>
+  {{end}}
+</section>
+{{end}}
+
 {{if $d.CanDecide}}
 <section class="card">
   <h2>Your decision <span class="tier tier-{{$d.Record.Tier}}">{{$d.Record.Tier}}</span></h2>

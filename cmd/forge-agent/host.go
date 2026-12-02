@@ -180,6 +180,7 @@ func cmdCallback(args []string) error {
 	arfPath := fs.String("arf", "/var/lib/forge/arf.xml", "OpenSCAP ARF results")
 	basePath := fs.String("baseline", "/var/lib/forge/baseline.json", "baseline JSON")
 	rcPath := fs.String("ansible-rc", "/var/lib/forge/ansible.rc", "file holding ansible exit code")
+	reportPath := fs.String("report", "/etc/forge/report.json", "where to keep the weekly scan's report grant")
 	fs.Parse(args)
 
 	tok, err := os.ReadFile(*tokenFile)
@@ -225,11 +226,24 @@ func cmdCallback(args []string) error {
 			lastErr = err
 			continue
 		}
+		var accepted struct {
+			Report *reportGrant `json:"report"`
+		}
+		if resp.StatusCode == http.StatusAccepted {
+			_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&accepted)
+		}
 		resp.Body.Close()
 		switch {
 		case resp.StatusCode == http.StatusAccepted:
 			_ = os.Remove(*tokenFile) // single use
 			fmt.Println("callback accepted")
+			// The weekly scan's report credential. Without it the scan still
+			// runs and reaches the SIEM; only the portal view is missing.
+			if accepted.Report != nil {
+				if err := saveReportGrant(*u, *accepted.Report, *reportPath); err != nil {
+					fmt.Fprintln(os.Stderr, "forge-agent: compliance report grant not saved:", err)
+				}
+			}
 			return nil
 		case resp.StatusCode >= 500:
 			lastErr = fmt.Errorf("callback: HTTP %d", resp.StatusCode)

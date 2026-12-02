@@ -272,6 +272,7 @@ type detailView struct {
 	Status      workflow.Status
 	Stages      []stageView
 	Audit       []store.AuditEvent
+	Scan        *scanView // latest weekly compliance scan, if any
 	CanDecide   bool
 	CanSecOps   bool
 	IsOwner     bool
@@ -290,8 +291,14 @@ func (s *Server) pageDetail(w http.ResponseWriter, r *http.Request, id Identity)
 		return
 	}
 	audit, _ := s.Store.AuditLog(r.Context(), rec.RequestID)
+	var scan *scanView
+	if c, err := s.Store.Compliance(r.Context(), []string{rec.RequestID}); err == nil {
+		if got, ok := c[rec.RequestID]; ok {
+			scan = newScanView(got, s.now())
+		}
+	}
 	s.render(w, r, id, http.StatusOK, "detail", rec.Hostname, detailView{
-		Record: rec, Status: st, Stages: stages(st), Audit: audit,
+		Record: rec, Status: st, Stages: stages(st), Audit: audit, Scan: scan,
 		CanDecide:   st.State == workflow.StateWaiting && s.approvalError(id, rec) == nil,
 		CanSecOps:   id.Has(RoleSecOps) && st.State == workflow.StateQuarantined,
 		IsOwner:     rec.Owner == id.Email,
@@ -381,6 +388,20 @@ type fleetRow struct {
 	AID    string
 	CIS    string
 	Health *store.HostHealth
+	Scan   *scanView
+}
+
+// scanStaleAfter: weekly timer + up to 3 h random delay + catch-up margin.
+const scanStaleAfter = 9 * 24 * time.Hour
+
+// scanView is the latest weekly compliance scan as the portal shows it.
+type scanView struct {
+	store.HostCompliance
+	Stale bool // no report for longer than scanStaleAfter
+}
+
+func newScanView(c store.HostCompliance, now time.Time) *scanView {
+	return &scanView{HostCompliance: c, Stale: now.Sub(c.ScannedAt) > scanStaleAfter}
 }
 
 func (s *Server) pageFleet(w http.ResponseWriter, r *http.Request, id Identity) {
@@ -399,11 +420,19 @@ func (s *Server) pageFleet(w http.ResponseWriter, r *http.Request, id Identity) 
 		s.renderErr(w, r, id, err)
 		return
 	}
+	scans, err := s.Store.Compliance(r.Context(), ids)
+	if err != nil {
+		s.renderErr(w, r, id, err)
+		return
+	}
 	var out []fleetRow
 	for _, rec := range recs {
 		fr := fleetRow{row: row{Record: rec}}
 		if h, ok := health[rec.RequestID]; ok {
 			fr.Health = &h
+		}
+		if c, ok := scans[rec.RequestID]; ok {
+			fr.Scan = newScanView(c, s.now())
 		}
 		if st, err := s.Workflows.Status(r.Context(), rec.RequestID); err == nil {
 			fr.State, fr.Stage, fr.AID = st.State, st.Stage, st.AID

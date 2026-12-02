@@ -78,6 +78,19 @@ func TestDemoServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		wf.set(id, workflow.StateReady)
+		// Weekly scans: the first VM passes, the second has drifted.
+		rep := store.HostCompliance{RequestID: id, ScannedAt: time.Now().Add(-2 * 24 * time.Hour), ReceivedAt: time.Now(),
+			Result: "pass", Percent: 100, Passed: 212, Evaluated: 215, NotApplicable: 61, Excepted: 3}
+		if h == "dev-data-etl-03" {
+			rep.ScannedAt = time.Now().Add(-9 * 24 * time.Hour)
+			_, _ = st.RecordCompliance(context.Background(), rep)
+			rep.ScannedAt, rep.Result, rep.Percent, rep.Passed = time.Now().Add(-2*24*time.Hour), "drift", 99.1, 210
+			rep.Failed = []string{"xccdf_org.ssgproject.content_rule_sshd_disable_root_login", "xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward"}
+			rep.Reason = "2 rule(s) failed outside the Exceptions Register"
+		}
+		if _, err := st.RecordCompliance(context.Background(), rep); err != nil {
+			t.Fatal(err)
+		}
 	}
 	srv := serverSpec()
 	if _, _, err := s.Submit(context.Background(), me, srv); err != nil {

@@ -145,6 +145,41 @@ func contract(t *testing.T, s Store, prefix string) {
 		t.Fatalf("health for unknown request: %v", err)
 	}
 
+	// Weekly compliance: change detection, drift-since kept across drift
+	// scans, cleared on pass, replays of older scans refused.
+	report := func(at time.Duration, result string, failed ...string) (bool, error) {
+		return s.RecordCompliance(ctx, HostCompliance{RequestID: id(3), ScannedAt: t0.Add(at), ReceivedAt: t0.Add(at + time.Minute),
+			Result: result, Percent: 97.5, Passed: 39, Evaluated: 40, Excepted: 2, Failed: failed})
+	}
+	if ch, err := report(0, "pass"); err != nil || ch {
+		t.Fatalf("first pass: changed=%v err=%v", ch, err)
+	}
+	if ch, err := report(7*24*time.Hour, "drift", "rule_a"); err != nil || !ch {
+		t.Fatalf("pass -> drift: changed=%v err=%v", ch, err)
+	}
+	if ch, err := report(14*24*time.Hour, "drift", "rule_a", "rule_b"); err != nil || ch {
+		t.Fatalf("drift -> drift: changed=%v err=%v", ch, err)
+	}
+	c, _ := s.Compliance(ctx, []string{id(3), id(1)})
+	if got := c[id(3)]; !got.DriftSince.Equal(t0.Add(7*24*time.Hour)) || len(got.Failed) != 2 || got.Excepted != 2 || len(c) != 1 {
+		t.Fatalf("compliance = %+v", c)
+	}
+	if _, err := report(7*24*time.Hour, "pass"); !errors.Is(err, ErrStaleReport) {
+		t.Fatalf("replayed older pass: %v", err)
+	}
+	if ch, err := report(21*24*time.Hour, "pass"); err != nil || !ch {
+		t.Fatalf("drift -> pass: changed=%v err=%v", ch, err)
+	}
+	if c, _ := s.Compliance(ctx, []string{id(3)}); !c[id(3)].DriftSince.IsZero() || len(c[id(3)].Failed) != 0 {
+		t.Fatalf("after recovery = %+v", c[id(3)])
+	}
+	if ch, err := s.RecordCompliance(ctx, HostCompliance{RequestID: id(2), ScannedAt: t0, Result: "drift", Failed: []string{"x"}}); err != nil || !ch {
+		t.Fatalf("first report is drift: changed=%v err=%v", ch, err)
+	}
+	if _, err := s.RecordCompliance(ctx, HostCompliance{RequestID: "req-nope", ScannedAt: t0, Result: "pass"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("compliance for unknown request: %v", err)
+	}
+
 	// Quota re-check is atomic: 10 concurrent creations, room for exactly 2.
 	var qwg sync.WaitGroup
 	okCount := make(chan bool, 10)
@@ -212,7 +247,7 @@ func TestPostgresContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if _, err := p.Pool.Exec(ctx, `DROP TABLE IF EXISTS catalog_requests, host_health, audit_events, images, requests, schema_migrations`); err != nil {
+	if _, err := p.Pool.Exec(ctx, `DROP TABLE IF EXISTS catalog_requests, host_compliance, host_health, audit_events, images, requests, schema_migrations`); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Migrate(ctx); err != nil {

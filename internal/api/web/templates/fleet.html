@@ -6,7 +6,7 @@
   </div>
   {{if .Data}}
   <table>
-    <thead><tr><th>Hostname</th><th>Role</th><th>Owner</th><th>Team</th><th>State</th><th>CrowdStrike AID</th><th>CIS L1</th><th>Telemetry (hourly)</th><th>Since</th></tr></thead>
+    <thead><tr><th>Hostname</th><th>Role</th><th>Owner</th><th>Team</th><th>State</th><th>CrowdStrike AID</th><th>CIS L1</th><th>Weekly scan</th><th>Telemetry (hourly)</th><th>Since</th></tr></thead>
     <tbody>
     {{range .Data}}
       <tr>
@@ -14,6 +14,13 @@
         <td>{{.Role}}</td><td>{{.Owner}}</td><td>{{.Team}}</td>
         <td><span class="state state-{{.State}}">{{or .State "unknown"}}</span></td>
         <td class="mono small">{{or .AID "—"}}</td><td>{{or .CIS "—"}}</td>
+        <td>
+          {{with .Scan}}
+            {{if eq .Result "pass"}}<span class="state state-ready">pass</span>
+            {{else}}<span class="state state-quarantined" title="{{.Reason}}">drift</span> <span class="small">{{len .Failed}} rule(s) · since {{ts .DriftSince}}</span>{{end}}
+            <div class="small muted">{{printf "%.1f" .Percent}}% · scanned {{ts .ScannedAt}}{{if .Stale}} · <span class="state state-waiting-approval">stale</span>{{end}}</div>
+          {{else}}<span class="muted">no report yet</span>{{end}}
+        </td>
         <td>
           {{with .Health}}
             {{if .Healthy}}<span class="state state-ready">healthy</span>

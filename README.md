@@ -14,7 +14,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 
 | Path | What |
 |---|---|
-| `cmd/forge-api` | REST API: catalog, preview, submit, status, approval, quarantine, lease, host callback |
+| `cmd/forge-api` | REST API: catalog, preview, submit, status, approval, quarantine, lease, host callback, weekly compliance reports |
 | `cmd/forge-worker` | Temporal worker (`FORGE_BACKEND=dryrun` runs everything with fakes) |
 | `cmd/forgectl` | CLI: `validate`, `preview`, `apply -wait`, `status`, `approve`, `extend` |
 | `cmd/forge-agent` | Static binary baked into golden images: signed bundle `pull`, `baseline`, `siem-meta`, `callback`, weekly compliance `scan` |
@@ -28,7 +28,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `internal/activities` | All side effects, behind small interfaces |
 | `internal/gates/{falcon,siem,oscap}` | Independent verification gates |
 | `internal/bootstrap` | cloud-init user-data template (pull model, nonce proof) |
-| `internal/callbacktoken` | HMAC, expiring, single-use host callback tokens |
+| `internal/callbacktoken` | HMAC, expiring, single-use host callback tokens; domain-separated compliance report tokens |
 | `internal/provision`, `internal/gitops`, `internal/artifacts`, `internal/store` | Backends (OpenTofu, Git, file store, in-memory store) |
 | `internal/api` | Service layer (all authorization rules), JSON API, portal (`web/`), OIDC + sessions |
 | `internal/store` | Memory and Postgres stores (requests, images, audit), embedded migrations |
@@ -188,6 +188,13 @@ FORGE_DEMO_ADDR=127.0.0.1:8099 FORGE_DEV_USER=you@corp.io go test ./internal/api
   readable via instance metadata to anyone on the host until used (2 h TTL).
   The first callback is recorded by its body digest: an identical retry is
   accepted, a different callback is refused.
+- Weekly compliance reports use a separate report token (a callback token
+  never verifies as one). It is handed over in the callback response, not
+  user-data, kept root-only in `/etc/forge/report.json`, renewed with every
+  accepted report (180-day lifetime) and refused once the VM is inactive.
+  Reports older than the stored one are refused, so an old pass cannot be
+  replayed. A report is the VM's own account: root on the VM could fake it,
+  so it is for visibility; the SIEM gets the same scan from the forwarder.
 - The VM's Ansible run gets only server-controlled values
   (`/etc/forge/ansible-vars.json`); requester free text never reaches it.
 - SSH certificates name one principal, `<user>@<request-id>`, which only that

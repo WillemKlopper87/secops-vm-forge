@@ -31,3 +31,22 @@ func TestToken(t *testing.T) {
 		t.Fatal("short key accepted")
 	}
 }
+
+func TestReportTokenIsDomainSeparated(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	now := time.Unix(1_800_000_000, 0)
+	rep, err := IssueReport(key, "req-1", time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyReport(key, rep, "req-1", now); err != nil {
+		t.Fatalf("valid report token rejected: %v", err)
+	}
+	cb, _ := Issue(key, "req-1", time.Hour, now)
+	if err := VerifyReport(key, cb, "req-1", now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("callback token accepted as report token: %v", err)
+	}
+	if err := Verify(key, rep, "req-1", now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("report token accepted as callback token: %v", err)
+	}
+}
