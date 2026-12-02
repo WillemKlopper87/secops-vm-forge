@@ -53,12 +53,16 @@ type Item struct {
 	// Level is the CIS level for servers (1 or 2); 0 is a Forge control
 	// with no CIS equivalent. WorkstationLevel overrides it for the
 	// workstation profile.
-	Level            int    `json:"level"`
-	WorkstationLevel int    `json:"workstationLevel,omitempty"`
-	Enforcement      string `json:"enforcement"`
-	By               string `json:"by,omitempty"`
-	What             string `json:"what"`
-	Why              string `json:"why"`
+	Level            int `json:"level"`
+	WorkstationLevel int `json:"workstationLevel,omitempty"`
+	// Levels overrides both for a distro (ID or family) whose benchmark
+	// puts the control at a different level, such as a Level 2 control
+	// that one distro's CIS profile already has at Level 1.
+	Levels      map[string]int `json:"levels,omitempty"`
+	Enforcement string         `json:"enforcement"`
+	By          string         `json:"by,omitempty"`
+	What        string         `json:"what"`
+	Why         string         `json:"why"`
 	// How and Check are keyed by "all", a family (debian, rhel) or a
 	// distro ID; the most specific key wins.
 	How     map[string]string `json:"how,omitempty"`
@@ -112,9 +116,19 @@ func (b *Baseline) check(cat *catalog.Catalog) error {
 			if it.Level < 0 || it.Level > 2 || it.WorkstationLevel < 0 || it.WorkstationLevel > 2 {
 				bad("%s: levels are 0 (Forge), 1 or 2", it.ID)
 			}
+			level1Somewhere := it.Level == 1 || it.WorkstationLevel == 1
+			for k, l := range it.Levels {
+				if !keys[k] || k == "all" {
+					bad("%s: unknown levels key %q", it.ID, k)
+				}
+				if l < 1 || l > 2 {
+					bad("%s: levels are 1 or 2", it.ID)
+				}
+				level1Somewhere = level1Somewhere || l == 1
+			}
 			switch it.Enforcement {
 			case EnforceCIS:
-				if it.Level != 1 && it.WorkstationLevel != 1 {
+				if !level1Somewhere {
 					bad("%s: the CIS Level 1 profile cannot enforce a Level %d control", it.ID, it.Level)
 				}
 			case EnforcePlatform, EnforcePlanned:
@@ -245,6 +259,12 @@ func view(cat *catalog.Catalog, it Item, d *catalog.Distro, r *catalog.Role) Vie
 	v := View{Item: it, EffectiveLevel: it.Level, HowText: pick(it.How, d), Command: pick(it.Check, d)}
 	if r.OSCAPBase == "workstation" && it.WorkstationLevel != 0 {
 		v.EffectiveLevel = it.WorkstationLevel
+	}
+	for _, k := range []string{d.ID, d.Family} {
+		if l, ok := it.Levels[k]; ok {
+			v.EffectiveLevel = l
+			break
+		}
 	}
 	hits := func(rules []string) bool {
 		return slices.ContainsFunc(rules, func(x string) bool { return slices.Contains(it.RuleIDs, x) })

@@ -144,7 +144,7 @@ func cmdTailor(args []string) error {
 		fmt.Println("wrote", p)
 	}
 	if len(problems) > 0 {
-		return fmt.Errorf("catalog references IDs missing from the datastream:\n  %s", strings.Join(problems, "\n  "))
+		return fmt.Errorf("catalog does not match the datastream:\n  %s", strings.Join(problems, "\n  "))
 	}
 	return nil
 }
@@ -175,6 +175,14 @@ func verifyIDs(cat *catalog.Catalog, d catalog.Distro, dsPath string, imageRules
 	}
 	for _, id := range cat.ImageAdditionRules(d.ID) {
 		check("imageAdditions", id)
+		// An addition the base profile already selects changes nothing and
+		// mislabels a Level 1 rule as a curated Level 2 one.
+		for base, p := range d.OSCAPProfiles {
+			if idx.Selected[p][id] {
+				problems = append(problems, fmt.Sprintf("%s: rule %s (from imageAdditions) is already selected by the %s profile %s; leave %s out of that entry's distros",
+					d.ID, id, base, p, d.ID))
+			}
+		}
 	}
 	for k := range cat.ImageValues(d.ID) {
 		if id := catalog.OSCAPValuePrefix + k; !idx.Values[id] {

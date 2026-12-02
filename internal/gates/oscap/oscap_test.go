@@ -60,13 +60,18 @@ func TestTailoringAndIndex(t *testing.T) {
 		t.Fatalf("set-values not rendered sorted and escaped: %+v", p.SetValue)
 	}
 
-	ds := `<ds:data-stream-collection xmlns:ds="x"><Benchmark><Profile id="P1"/><Value id="V1"/><Group><Rule id="R1"/><Rule id="R2"/></Group></Benchmark></ds:data-stream-collection>`
+	ds := `<ds:data-stream-collection xmlns:ds="x"><Benchmark>` +
+		`<Profile id="P1"><select idref="R1" selected="true"/><select idref="R2" selected="false"/></Profile>` +
+		`<Profile id="P2"/><Value id="V1"/><Group><select idref="R2" selected="true"/><Rule id="R1"/><Rule id="R2"/></Group></Benchmark></ds:data-stream-collection>`
 	idx, err := IndexDatastream(strings.NewReader(ds))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !idx.Rules["R1"] || !idx.Rules["R2"] || !idx.Profiles["P1"] || idx.Rules["P1"] || !idx.Values["V1"] || idx.Rules["V1"] {
 		t.Fatalf("bad index: %+v", idx)
+	}
+	if !idx.Selected["P1"]["R1"] || idx.Selected["P1"]["R2"] || len(idx.Selected["P2"]) != 0 {
+		t.Fatalf("bad profile selections (a select outside a profile must not count): %+v", idx.Selected)
 	}
 }
 

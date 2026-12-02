@@ -91,13 +91,17 @@ type Index struct {
 	Rules    map[string]bool
 	Profiles map[string]bool
 	Values   map[string]bool
+	// Selected maps a profile ID to the rules it selects.
+	Selected map[string]map[string]bool
 }
 
 // IndexDatastream streams a datastream (tens of MB) and records every XCCDF
-// Rule and Profile ID.
+// Rule and Profile ID, and the rules each profile selects.
 func IndexDatastream(r io.Reader) (Index, error) {
-	idx := Index{Rules: map[string]bool{}, Profiles: map[string]bool{}, Values: map[string]bool{}}
+	idx := Index{Rules: map[string]bool{}, Profiles: map[string]bool{}, Values: map[string]bool{},
+		Selected: map[string]map[string]bool{}}
 	dec := xml.NewDecoder(r)
+	profile := "" // the Profile element being read, if any
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -106,9 +110,38 @@ func IndexDatastream(r io.Reader) (Index, error) {
 		if err != nil {
 			return idx, fmt.Errorf("parse datastream: %w", err)
 		}
+		if ee, ok := tok.(xml.EndElement); ok && ee.Name.Local == "Profile" {
+			profile = ""
+			continue
+		}
 		se, ok := tok.(xml.StartElement)
+		if ok && se.Name.Local == "select" && profile != "" {
+			var ref, sel string
+			for _, a := range se.Attr {
+				switch a.Name.Local {
+				case "idref":
+					ref = a.Value
+				case "selected":
+					sel = a.Value
+				}
+			}
+			if sel == "true" || sel == "1" {
+				idx.Selected[profile][ref] = true
+			}
+			continue
+		}
 		if !ok || (se.Name.Local != "Rule" && se.Name.Local != "Profile" && se.Name.Local != "Value") {
 			continue
+		}
+		if se.Name.Local == "Profile" {
+			for _, a := range se.Attr {
+				if a.Name.Local == "id" {
+					profile = a.Value
+					if idx.Selected[profile] == nil {
+						idx.Selected[profile] = map[string]bool{}
+					}
+				}
+			}
 		}
 		for _, a := range se.Attr {
 			if a.Name.Local == "id" {

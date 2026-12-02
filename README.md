@@ -46,7 +46,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `internal/bundle` | Build/sign/verify/extract provisioning bundles (shared by CI and forge-agent) |
 | `deploy/worker.example.yaml` | Real-backend worker config (secrets via env only) |
 | `infra/` | Phase 1 image factory: Packer, Ansible roles, OpenSCAP tailoring, OpenTofu (see `infra/README.md`) |
-| `scripts/`, `Makefile` | Image factory, bundle publish and catalog checks: `make check`, `make image`, `make bundle`, `make catalog-check` (no CI service required; see `infra/README.md`) |
+| `scripts/`, `Makefile` | Image factory, bundle publish and catalog checks: `make check`, `make image`, `make bundle`, `make catalog-check`, `make baseline-pdf` (no CI service required; see `infra/README.md`) |
 | `deploy/control-plane/` | Control-plane host kit: Postgres + Temporal (compose), hardened systemd units, env templates, secrets helper, TLS proxy example, runbook |
 | `deploy/systemd/` | Monthly image-factory timer for a build VM |
 | `deploy/splunk/` | What to ask the Splunk admin, TLS input config, `make siem-check` |
@@ -143,7 +143,10 @@ step (`docker run hello-world`, the inotify limit).
 - Baseline page (`/baseline`): every hardening control explained in plain
   words per distro and role, with its status (CIS Level 1, Forge addition,
   Forge platform, exception, planned, not enforced) and a command to check it
-  on a VM. Status comes from the catalog registers.
+  on a VM. Status comes from the catalog registers. `make baseline-pdf` writes
+  the same explanations, plus the full CIS Level 1 and Level 2 checklist per
+  distro from the pinned ComplianceAsCode content, to
+  `docs/Forge-Hardening-Baseline.pdf` for review.
 - Not done: ad-hoc CIS exceptions can only be requested via the API/CLI, not
   the portal form.
 

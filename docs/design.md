@@ -553,7 +553,11 @@ is deferred, and Ollama drops to last.
 Security decisions taken on 2 December 2026:
 
 8. **Curated image additions** ADD-IMG-001 to 008 — *approved*. Watch for SCTP users (telecom-style
-   workloads) and SHA-1-only peers in the pilot.
+   workloads) and SHA-1-only peers in the pilot. Each entry lists only the distros where its rules
+   are really Level 2: RHEL 8's benchmark already has ADD-IMG-001 to 004 at Level 1, and Ubuntu's
+   has ADD-IMG-004. `forge-imagereg tailor -datastream` refuses an addition the distro's CIS
+   Level 1 profile already selects, and `catalog/baseline.yaml` records per-distro CIS levels
+   (`levels`) so the Baseline page shows such controls as CIS Level 1 there.
 9. **RHEL-family crypto policy** — *`DEFAULT:NO-SHA1`* (ADD-IMG-008). `FUTURE` breaks too many
    internal services; plain `DEFAULT` still accepts SHA-1 signatures.
 10. **sudo re-authentication** — *15 minutes* (the CIS maximum). The CIS Level 1 profile already

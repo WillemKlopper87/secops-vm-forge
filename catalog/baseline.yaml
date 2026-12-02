@@ -12,14 +12,15 @@
 #   - rule in a role's standingExceptions            -> "Relaxed on <role>" note
 #   - otherwise from `enforcement` below:
 #       cis       applied by the ComplianceAsCode CIS Level 1 remediation and checked by every scan
-#                 (an item that is Level 2 for the chosen role falls to "Not enforced")
+#                 (an item that is Level 2 for the chosen role and distro falls to "Not enforced")
 #       platform  done by a Forge image role (`by`), not by the CIS profile
 #       planned   agreed, not built yet (`by` says where it is tracked)
 #       none      CIS Level 2 control Forge does not apply today
 # Tests (internal/baseline) fail if a register rule is not explained here.
 #
 # Fields: level 1 or 2 is the CIS level for servers; workstationLevel
-# overrides it for the workstation profile; level 0 is a Forge control that
+# overrides it for the workstation profile; levels overrides both for a
+# distro ID or family whose benchmark differs; level 0 is a Forge control that
 # is not in CIS. how/check are keyed by "all", a family (debian, rhel) or a
 # distro ID; the most specific key wins. distros/roles limit where an item
 # applies (empty = everywhere).
@@ -221,7 +222,8 @@ sections:
       - id: suid-dumpable
         title: No core dumps from privileged programs (fs.suid_dumpable=0)
         level: 2
-        enforcement: none
+        levels: {ubuntu-24.04: 1, rhel-8: 1}   # those benchmarks already have it at Level 1
+        enforcement: cis
         what: Programs that run with raised privileges (setuid) never dump their memory, even when they crash.
         why: These are the processes most likely to hold root-only secrets such as /etc/shadow contents.
         check:
@@ -232,7 +234,8 @@ sections:
       - id: dmesg-restrict
         title: Only root can read the kernel log (kernel.dmesg_restrict=1)
         level: 2
-        enforcement: none
+        levels: {rhel-8: 1}
+        enforcement: cis
         what: The dmesg kernel message buffer is hidden from normal users.
         why: Kernel messages leak memory addresses and driver details that help someone write a kernel exploit.
         check:
@@ -243,7 +246,8 @@ sections:
       - id: kptr-restrict
         title: Kernel memory addresses are hidden from everyone (kernel.kptr_restrict=2)
         level: 2
-        enforcement: none
+        levels: {rhel-8: 1}
+        enforcement: cis
         what: Files such as /proc/kallsyms show zeros instead of real kernel addresses, even to root.
         why: Real addresses undo address randomisation for the kernel (KASLR), a key step in local privilege escalation.
         how:
@@ -256,7 +260,8 @@ sections:
       - id: net-protocols
         title: Uncommon network protocols are disabled (dccp, sctp, rds, tipc)
         level: 2
-        enforcement: none
+        levels: {rhel-8: 1}
+        enforcement: cis
         what: Kernel modules for four network protocols almost nobody uses are blocked from loading.
         why: >-
           Any user can make the kernel load these by opening a socket, and each has had local root

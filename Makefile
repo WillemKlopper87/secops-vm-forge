@@ -1,5 +1,5 @@
 .PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
-	bundle catalog-check builds vault-ssh-ca siem-check run-temporal run-worker run-api demo
+	bundle catalog-check builds vault-ssh-ca siem-check baseline-pdf run-temporal run-worker run-api demo
 
 BIN := bin
 # Which builds image/image-register run: provider (aws|azure|vsphere) or a
@@ -78,6 +78,11 @@ vault-ssh-ca:
 # See deploy/splunk/README.md for the variables.
 siem-check:
 	scripts/siem-check.sh
+
+# Hardening baseline review PDF (explained controls + full CIS L1/L2 checklist
+# per distro). Downloads the pinned ComplianceAsCode release unless SSG_ZIP is set.
+baseline-pdf:
+	scripts/baseline-pdf.sh
 
 # ---- Local dry-run stack (three terminals). Requires the Temporal CLI. -------
 run-temporal:

@@ -89,6 +89,21 @@ func TestStatusFollowsRegisters(t *testing.T) {
 		t.Errorf("ubuntu firewall text: %q", v.HowText)
 	}
 
+	// suid_dumpable is Level 1 in the Ubuntu benchmark: CIS applies it, the
+	// additions register does not claim it.
+	if v := find(t, secs, "suid-dumpable"); v.Status != baseline.StatusEnforced || v.EffectiveLevel != 1 || v.Register != nil {
+		t.Errorf("suid_dumpable on ubuntu: L%d %s %+v", v.EffectiveLevel, v.Status, v.Register)
+	}
+
+	// RHEL 8's benchmark has the network modules and kernel sysctls at
+	// Level 1, so they are CIS-enforced there, not additions.
+	secs, _ = b.For(cat, cat.Distro("rhel-8"), server)
+	for _, id := range []string{"net-protocols", "dmesg-restrict", "kptr-restrict", "suid-dumpable"} {
+		if v := find(t, secs, id); v.Status != baseline.StatusEnforced || v.EffectiveLevel != 1 || v.Register != nil {
+			t.Errorf("%s on rhel-8: L%d %s %+v", id, v.EffectiveLevel, v.Status, v.Register)
+		}
+	}
+
 	secs, _ = b.For(cat, ubuntu, dev)
 	if v := find(t, secs, "ssh-forwarding"); len(v.Relaxed) != 1 || v.Relaxed[0].ID != "EXC-DEV-002" {
 		t.Errorf("developer forwarding relaxation: %v", v.Relaxed)
@@ -119,6 +134,10 @@ func TestRejectsBadItems(t *testing.T) {
 		"platform no by": `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 1, enforcement: platform, what: w, why: y}]}]}`,
 		"unknown key":    `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 1, enforcement: none, what: w, why: y, how: {debain: z}}]}]}`,
 		"unknown field":  `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 1, enforcement: none, what: w, why: y, colour: red}]}]}`,
+		"bad levels key": `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 2, levels: {rhel-7: 1}, enforcement: cis, what: w, why: y}]}]}`,
+		"levels all":     `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 2, levels: {all: 1}, enforcement: cis, what: w, why: y}]}]}`,
+		"bad level 3":    `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 2, levels: {rhel-8: 3}, enforcement: none, what: w, why: y}]}]}`,
+		"cis l2 levels":  `{version: 1, sections: [{id: s1, title: S, items: [{id: x1, title: T, level: 2, levels: {rhel-8: 2}, enforcement: cis, what: w, why: y}]}]}`,
 	} {
 		// Use a catalog without registers so only the item itself is judged.
 		c := *cat

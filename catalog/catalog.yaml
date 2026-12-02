@@ -77,7 +77,9 @@ imageExceptions:
 # -datastream ...` fails the build if a rule or variable is missing from the
 # distro's content. All eight approved by the security architecture lead on
 # 2 December 2026 (design.md section 8). Rules the proposal listed that are already in CIS Level 1
-# (sudo re-authentication and log file, core dumps, AIDE) are not repeated.
+# (sudo re-authentication and log file, core dumps, AIDE) are not repeated,
+# and `distros` leaves out any distro whose CIS Level 1 profile already selects
+# the rule (tailor -datastream refuses such an entry).
 imageAdditions:
   - id: ADD-IMG-001
     description: Disable uncommon network protocol modules (dccp, sctp, rds, tipc)
@@ -87,25 +89,28 @@ imageAdditions:
       - xccdf_org.ssgproject.content_rule_kernel_module_sctp_disabled
       - xccdf_org.ssgproject.content_rule_kernel_module_rds_disabled
       - xccdf_org.ssgproject.content_rule_kernel_module_tipc_disabled
+    distros: [ubuntu-24.04, rocky-9, rhel-9]   # already CIS Level 1 on RHEL 8
     approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-002
     description: Restrict kernel log access (kernel.dmesg_restrict=1)
     threat: Kernel address and driver details leaked through dmesg to help exploit development.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_dmesg_restrict]
+    distros: [ubuntu-24.04, rocky-9, rhel-9]   # already CIS Level 1 on RHEL 8
     approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-003
     description: Hide kernel pointers from all users (kernel.kptr_restrict=2)
     threat: Kernel address leaks that defeat KASLR in local privilege escalation.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_kptr_restrict]
-    distros: [rocky-9, rhel-8, rhel-9]   # not in the Ubuntu 24.04 content
+    distros: [rocky-9, rhel-9]   # already CIS Level 1 on RHEL 8; not in the Ubuntu 24.04 content
     approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-004
     description: No core dumps from setuid programs (fs.suid_dumpable=0)
     threat: Credential and token harvesting from memory dumps of privileged processes.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_fs_suid_dumpable]
+    distros: [rocky-9, rhel-9]   # already CIS Level 1 on Ubuntu 24.04 and RHEL 8
     approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-005
