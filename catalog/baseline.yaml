@@ -1,0 +1,998 @@
+# Hardening baseline explained: the checklist behind the portal's Baseline page.
+#
+# Plain-language notes on what each control is, why it matters, how Forge
+# applies it on each distro, and how to check it on a VM. The explanations
+# are our own words; the licensed CIS Benchmark documents stay the reference
+# for exact wording and numbering.
+#
+# The page works out each control's status from catalog.yaml, so it cannot
+# drift from what the images actually enforce:
+#   - rule in imageExceptions (for that distro)      -> "Exception" with the register entry
+#   - rule in imageAdditions (for that distro)       -> "Forge addition" (curated Level 2)
+#   - rule in a role's standingExceptions            -> "Relaxed on <role>" note
+#   - otherwise from `enforcement` below:
+#       cis       applied by the ComplianceAsCode CIS Level 1 remediation and checked by every scan
+#                 (an item that is Level 2 for the chosen role falls to "Not enforced")
+#       platform  done by a Forge image role (`by`), not by the CIS profile
+#       planned   agreed, not built yet (`by` says where it is tracked)
+#       none      CIS Level 2 control Forge does not apply today
+# Tests (internal/baseline) fail if a register rule is not explained here.
+#
+# Fields: level 1 or 2 is the CIS level for servers; workstationLevel
+# overrides it for the workstation profile; level 0 is a Forge control that
+# is not in CIS. how/check are keyed by "all", a family (debian, rhel) or a
+# distro ID; the most specific key wins. distros/roles limit where an item
+# applies (empty = everywhere).
+version: 1
+sections:
+  - id: storage
+    title: Filesystems and storage
+    summary: >-
+      Where data lives and what the kernel is allowed to mount. Mount options stop
+      a world-writable folder becoming a launch pad for programs or device files.
+    items:
+      - id: fs-modules
+        title: Unused filesystem drivers are disabled
+        level: 1
+        enforcement: cis
+        what: >-
+          The kernel can read many disk formats (cramfs, freevxfs, hfs, hfsplus, jffs2, udf).
+          A cloud VM needs none of them, so their modules are blocked from loading.
+        why: >-
+          Every driver is code an attacker can reach by attaching or mounting a crafted image.
+          Rarely used drivers get the least testing and have a history of exploitable bugs.
+        how:
+          all: An `install <module> /bin/false` and `blacklist` line per module under /etc/modprobe.d/.
+        check:
+          all: "modprobe -n -v cramfs    # prints 'install /bin/false'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_kernel_module_cramfs_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_freevxfs_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_hfs_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_hfsplus_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_jffs2_disabled
+
+      - id: tmp-mount
+        title: /tmp is its own mount with nodev, nosuid and noexec
+        level: 1
+        enforcement: platform
+        by: forge_base role (size-capped tmpfs), checked by the CIS scan
+        what: >-
+          /tmp is writable by everyone. Giving it its own mount lets us switch off three things
+          there: device files (nodev), set-user-ID programs (nosuid) and running programs at all (noexec).
+        why: >-
+          Attackers who get a foothold usually drop their tools in /tmp first. noexec stops them running,
+          and a separate, size-capped mount means filling /tmp cannot fill the root disk.
+        how:
+          all: forge_base mounts /tmp as tmpfs with nodev,nosuid,noexec and a size cap.
+        check:
+          all: "findmnt -no OPTIONS /tmp"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_partition_for_tmp
+          - xccdf_org.ssgproject.content_rule_mount_option_tmp_nodev
+          - xccdf_org.ssgproject.content_rule_mount_option_tmp_nosuid
+          - xccdf_org.ssgproject.content_rule_mount_option_tmp_noexec
+
+      - id: dev-shm
+        title: /dev/shm has nodev, nosuid and noexec
+        level: 1
+        enforcement: cis
+        what: >-
+          /dev/shm is shared memory that looks like a folder. Like /tmp, anyone can write to it.
+        why: Same reason as /tmp; it is a favourite hiding place for in-memory malware.
+        how:
+          all: An /etc/fstab entry for /dev/shm with the three options.
+        check:
+          all: "findmnt -no OPTIONS /dev/shm"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_mount_option_dev_shm_nodev
+          - xccdf_org.ssgproject.content_rule_mount_option_dev_shm_nosuid
+          - xccdf_org.ssgproject.content_rule_mount_option_dev_shm_noexec
+
+      - id: separate-volumes
+        title: /var, /var/tmp, /var/log, /var/log/audit and /home on separate volumes
+        level: 2
+        enforcement: planned
+        by: docs/partition-layout-plan.md (decision 11); a second LVM disk per image
+        what: >-
+          Each of these folders gets its own volume, with its own size and mount options
+          (for example nodev,nosuid,noexec on /var/tmp).
+        why: >-
+          Today a runaway log or a user filling /home fills the root disk, and a full root disk
+          stops auditd and sshd. Separate volumes contain the damage and keep the audit trail writing.
+        how:
+          all: Vendor cloud images have one root partition, so the plan adds a second disk with LVM at build time.
+        check:
+          all: "findmnt /var/log/audit; lsblk"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_partition_for_var
+          - xccdf_org.ssgproject.content_rule_partition_for_var_tmp
+          - xccdf_org.ssgproject.content_rule_partition_for_var_log
+          - xccdf_org.ssgproject.content_rule_partition_for_var_log_audit
+          - xccdf_org.ssgproject.content_rule_partition_for_home
+
+      - id: usb-storage
+        title: USB storage driver is disabled
+        level: 1
+        workstationLevel: 2
+        enforcement: cis
+        what: The usb-storage kernel module is blocked, so USB disks cannot be mounted.
+        why: >-
+          USB disks are a way to carry data out or malware in without touching the network,
+          where our monitoring is. On a VM there is no USB port to need it.
+        how:
+          all: modprobe.d entries, as for the filesystem drivers.
+        check:
+          all: "modprobe -n -v usb-storage"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_kernel_module_usb-storage_disabled
+
+      - id: autofs
+        title: Automounting is off
+        level: 1
+        workstationLevel: 2
+        enforcement: cis
+        what: The autofs service, which mounts media as soon as it appears, is disabled or not installed.
+        why: Automatic mounting runs filesystem code on media nobody chose to trust.
+        check:
+          all: "systemctl is-enabled autofs    # 'disabled' or not found"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_service_autofs_disabled
+
+  - id: boot
+    title: Boot, kernel and memory protections
+    summary: >-
+      Settings that make the running kernel harder to attack, mostly sysctl values that are
+      applied at boot from /etc/sysctl.d.
+    items:
+      - id: bootloader-perms
+        title: Bootloader configuration is readable by root only
+        level: 1
+        enforcement: cis
+        what: The GRUB configuration file is owned by root with mode 0600 (or stricter).
+        why: It can hold the bootloader password hash and kernel options; others should not read or change it.
+        check:
+          debian: "stat -c '%a %U' /boot/grub/grub.cfg"
+          rhel: "stat -c '%a %U' /boot/grub2/grub.cfg"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_file_permissions_grub2_cfg
+          - xccdf_org.ssgproject.content_rule_file_owner_grub2_cfg
+
+      - id: bootloader-password
+        title: Bootloader password
+        level: 1
+        enforcement: cis
+        what: A password is needed to edit boot options or boot into single-user mode at the console.
+        why: >-
+          On a physical machine, anyone at the keyboard could otherwise boot straight to a root shell.
+        how:
+          all: >-
+            Not applied: cloud VMs have no interactive boot console, and console access is controlled by
+            cloud IAM and vSphere permissions instead (see the exception below).
+        check:
+          debian: "grep -c '^password' /boot/grub/grub.cfg"
+          rhel: "test -f /boot/grub2/user.cfg && echo set"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_grub2_password
+
+      - id: aslr
+        title: Address space layout randomisation is on
+        level: 1
+        enforcement: cis
+        what: kernel.randomize_va_space=2 places program memory at random addresses on every run.
+        why: >-
+          Many memory-corruption exploits need to know where code sits in memory. Randomising it turns
+          a reliable exploit into a guess.
+        check:
+          all: "sysctl kernel.randomize_va_space    # 2"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_kernel_randomize_va_space
+
+      - id: ptrace
+        title: Processes cannot inspect unrelated processes (ptrace scope)
+        level: 1
+        enforcement: cis
+        what: >-
+          kernel.yama.ptrace_scope=1 lets a process debug only its own children, not any process
+          running as the same user.
+        why: >-
+          Without it, malware running as you can read secrets (SSH agent keys, browser tokens)
+          straight out of your other programs' memory.
+        check:
+          all: "sysctl kernel.yama.ptrace_scope    # 1 or higher"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_kernel_yama_ptrace_scope
+
+      - id: core-dumps
+        title: Core dumps are restricted
+        level: 1
+        enforcement: cis
+        what: >-
+          When a program crashes the system would normally save its memory to disk (a core dump).
+          The baseline stops users producing them and tells systemd-coredump not to store them.
+        why: A memory dump can contain passwords, keys and session tokens, and is easy to copy off.
+        check:
+          all: "grep -rs 'hard core' /etc/security/limits.conf /etc/security/limits.d/"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_disable_users_coredumps
+          - xccdf_org.ssgproject.content_rule_coredump_disable_storage
+          - xccdf_org.ssgproject.content_rule_coredump_disable_backtraces
+
+      - id: suid-dumpable
+        title: No core dumps from privileged programs (fs.suid_dumpable=0)
+        level: 2
+        enforcement: none
+        what: Programs that run with raised privileges (setuid) never dump their memory, even when they crash.
+        why: These are the processes most likely to hold root-only secrets such as /etc/shadow contents.
+        check:
+          all: "sysctl fs.suid_dumpable    # 0"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_fs_suid_dumpable
+
+      - id: dmesg-restrict
+        title: Only root can read the kernel log (kernel.dmesg_restrict=1)
+        level: 2
+        enforcement: none
+        what: The dmesg kernel message buffer is hidden from normal users.
+        why: Kernel messages leak memory addresses and driver details that help someone write a kernel exploit.
+        check:
+          all: "sysctl kernel.dmesg_restrict    # 1"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_kernel_dmesg_restrict
+
+      - id: kptr-restrict
+        title: Kernel memory addresses are hidden from everyone (kernel.kptr_restrict=2)
+        level: 2
+        enforcement: none
+        what: Files such as /proc/kallsyms show zeros instead of real kernel addresses, even to root.
+        why: Real addresses undo address randomisation for the kernel (KASLR), a key step in local privilege escalation.
+        how:
+          ubuntu-24.04: The pinned Ubuntu 24.04 content has no rule for this, so it is not applied there yet.
+        check:
+          all: "sysctl kernel.kptr_restrict    # 2"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_kernel_kptr_restrict
+
+      - id: net-protocols
+        title: Uncommon network protocols are disabled (dccp, sctp, rds, tipc)
+        level: 2
+        enforcement: none
+        what: Kernel modules for four network protocols almost nobody uses are blocked from loading.
+        why: >-
+          Any user can make the kernel load these by opening a socket, and each has had local root
+          exploits. Blocking them removes the code from reach.
+        check:
+          all: "modprobe -n -v sctp    # install /bin/false"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_kernel_module_dccp_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_sctp_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_rds_disabled
+          - xccdf_org.ssgproject.content_rule_kernel_module_tipc_disabled
+
+      - id: mac
+        title: Mandatory access control is installed and on from boot
+        level: 1
+        enforcement: cis
+        what: >-
+          A second permission layer, set by policy rather than by file owners, that limits what each
+          service may touch even if it runs as root. Ubuntu uses AppArmor; RHEL and Rocky use SELinux.
+        why: >-
+          When a service is compromised, the policy keeps the attacker inside what that service needed,
+          instead of the whole machine.
+        how:
+          debian: AppArmor installed and enabled on the kernel command line; no profile left unconfined.
+          rhel: SELinux enabled on the kernel command line with the targeted policy.
+        check:
+          debian: "aa-status | head -5"
+          rhel: "getenforce; sestatus"
+
+      - id: mac-enforcing
+        title: Mandatory access control in enforcing mode everywhere
+        level: 2
+        enforcement: none
+        what: >-
+          Level 1 only asks that the policy is not switched off. Level 2 asks that every profile blocks,
+          not just logs, what it does not allow.
+        why: A policy in complain or permissive mode records attacks but does not stop them.
+        how:
+          debian: Ubuntu ships some AppArmor profiles in complain mode; Forge leaves them as shipped.
+          rhel: RHEL and Rocky ship SELinux enforcing and Forge keeps it; the scan does not check the mode.
+        check:
+          debian: "aa-status | grep -i complain"
+          rhel: "getenforce    # Enforcing"
+
+      - id: crypto-policy
+        title: System-wide crypto policy is not LEGACY
+        level: 1
+        enforcement: cis
+        distros: [rocky-9, rhel-8, rhel-9]
+        what: >-
+          RHEL-family systems have one setting (update-crypto-policies) that decides which ciphers and
+          key sizes TLS, SSH and other libraries may use.
+        why: LEGACY re-enables broken algorithms so very old clients can connect.
+        check:
+          all: "update-crypto-policies --show"
+
+      - id: crypto-no-sha1
+        title: Crypto policy DEFAULT:NO-SHA1
+        level: 2
+        enforcement: none
+        distros: [rocky-9, rhel-8, rhel-9]
+        what: The default policy with SHA-1 signatures removed for TLS, SSH and package checks.
+        why: SHA-1 collisions are practical, so a signature made with it no longer proves who made it.
+        how:
+          all: Ubuntu has no system crypto policy; its SSH settings are hardened directly instead.
+        check:
+          all: "update-crypto-policies --show    # DEFAULT:NO-SHA1"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_configure_crypto_policy
+
+      - id: banners
+        title: Login banners carry a warning and no system details
+        level: 1
+        enforcement: cis
+        what: >-
+          /etc/issue, /etc/issue.net and /etc/motd show an authorised-use warning and do not reveal
+          the OS name or version.
+        why: >-
+          The warning supports legal action against misuse; hiding the version gives a scanner one
+          less clue about which exploits to try.
+        check:
+          all: "cat /etc/issue.net"
+
+  - id: software
+    title: Software and updates
+    summary: Only signed software from known sources, kept up to date, and nothing installed that the VM does not need.
+    items:
+      - id: package-signatures
+        title: Package signatures are always checked
+        level: 1
+        enforcement: cis
+        what: The package manager refuses packages whose signature does not match a trusted publisher key.
+        why: Without it, anyone who can tamper with a mirror or a download can install code as root.
+        how:
+          debian: apt verifies repository signatures by default; the baseline checks nobody switched it off.
+          rhel: gpgcheck=1 in /etc/dnf/dnf.conf and every repo file.
+        check:
+          debian: "grep -r 'trusted=yes\\|AllowInsecure' /etc/apt/    # no output"
+          rhel: "grep -r '^gpgcheck' /etc/dnf/dnf.conf /etc/yum.repos.d/"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_ensure_gpgcheck_globally_activated
+
+      - id: security-updates
+        title: Security updates install automatically
+        level: 1
+        enforcement: platform
+        by: forge_updates role
+        what: The image is fully patched at build time, and security updates then install every day without a reboot.
+        why: Most breaches use known, already-fixed bugs. Days without patches matter more than almost any setting here.
+        how:
+          debian: unattended-upgrades, security origins only, no automatic reboot.
+          rhel: dnf-automatic with upgrade_type = security.
+        check:
+          debian: "systemctl status unattended-upgrades; less /var/log/unattended-upgrades/unattended-upgrades.log"
+          rhel: "systemctl list-timers dnf-automatic*"
+
+      - id: aide
+        title: File integrity monitoring (AIDE)
+        level: 1
+        enforcement: platform
+        by: forge_aide role, plus the CIS scan
+        what: >-
+          AIDE records a fingerprint of every important system file and regularly checks whether any changed.
+        why: Rootkits and backdoors have to change system files. AIDE notices, even if the attacker hides from other tools.
+        how:
+          all: >-
+            The image ships a database; each VM rebuilds its own baseline on first boot, then checks daily
+            and sends the report to the SIEM.
+        check:
+          all: "sudo aide --check | head"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_package_aide_installed
+          - xccdf_org.ssgproject.content_rule_aide_periodic_cron_checking
+
+      - id: unneeded-services
+        title: Server software the VM does not need is not installed
+        level: 1
+        enforcement: cis
+        what: >-
+          No web, mail, file-sharing, DNS, DHCP, FTP, LDAP, NFS, Samba, SNMP, proxy or print servers,
+          unless a catalog module adds one on purpose.
+        why: Every listening service is a door. The safest service is the one that is not there.
+        check:
+          all: "ss -tulpn    # only sshd (and xrdp on 127.0.0.1 for workstations)"
+
+      - id: legacy-clients
+        title: Insecure legacy clients are removed
+        level: 1
+        enforcement: cis
+        what: telnet, rsh, talk, ftp and similar clients that send passwords in clear text are not installed.
+        why: They make it easy to leak credentials by habit, and they are useful tools for an intruder.
+        check:
+          debian: "dpkg -l telnet rsh-client talk 2>/dev/null | grep ^ii"
+          rhel: "rpm -q telnet rsh talk"
+
+      - id: time-sync
+        title: Time is synchronised
+        level: 1
+        enforcement: cis
+        what: chrony keeps the clock in step with trusted time servers.
+        why: >-
+          Logs from many machines can only be lined up if the clocks agree. Certificates and SSH
+          certificate lifetimes also depend on correct time.
+        check:
+          all: "chronyc tracking"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_package_chrony_installed
+
+      - id: mta-local
+        title: Mail server listens on the local machine only
+        level: 1
+        enforcement: cis
+        what: If a mail agent is installed, it accepts mail from this VM only.
+        why: An open mail relay gets abused for spam and phishing within hours.
+        check:
+          all: "ss -lntp | grep ':25 '    # 127.0.0.1 only, or nothing"
+
+      - id: no-desktop
+        title: No graphical desktop on servers
+        level: 2
+        workstationLevel: 1
+        enforcement: platform
+        by: role overlays (only the workstation role installs a desktop)
+        what: Server and developer VMs have no X server or desktop. Workstations get XFCE, reached through xrdp on 127.0.0.1.
+        why: A desktop adds hundreds of packages and services that a server never uses.
+        how:
+          all: >-
+            Workstation desktops are only reachable through the SSH certificate tunnel; xrdp does not
+            listen on the network.
+        check:
+          all: "systemctl get-default    # multi-user.target on servers"
+
+  - id: network
+    title: Network
+    summary: How the VM handles traffic it does not expect. These are kernel settings plus a host firewall.
+    items:
+      - id: ip-forward
+        title: The VM does not route traffic between networks
+        level: 1
+        enforcement: cis
+        what: net.ipv4.ip_forward=0 (and the IPv6 equivalent), so packets are not passed from one interface to another.
+        why: A VM that forwards packets can be used as a pivot into networks the attacker could not reach directly.
+        how:
+          all: Developer VMs allow forwarding because Docker and Podman need it for container networking.
+        check:
+          all: "sysctl net.ipv4.ip_forward"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward
+
+      - id: icmp-redirects
+        title: ICMP redirects and source routing are ignored
+        level: 1
+        enforcement: cis
+        what: >-
+          The VM neither sends nor accepts ICMP "use this other router" messages, and drops packets that
+          carry their own route.
+        why: Both are old tricks for silently sending a machine's traffic through an attacker.
+        check:
+          all: "sysctl -a 2>/dev/null | grep -E 'accept_redirects|send_redirects|accept_source_route'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_conf_all_accept_redirects
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_conf_all_send_redirects
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_conf_all_accept_source_route
+
+      - id: spoofing
+        title: Spoofed and suspicious packets are dropped and logged
+        level: 1
+        enforcement: cis
+        what: >-
+          Reverse-path filtering, logging of impossible ("martian") addresses, TCP SYN cookies and ignoring
+          broadcast pings.
+        why: These blunt address spoofing and simple flood attacks, and the logs show when someone tries.
+        check:
+          all: "sysctl net.ipv4.conf.all.rp_filter net.ipv4.tcp_syncookies net.ipv4.conf.all.log_martians"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_conf_all_rp_filter
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_tcp_syncookies
+          - xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_conf_all_log_martians
+
+      - id: firewall
+        title: Host firewall denies inbound traffic by default
+        level: 1
+        enforcement: platform
+        by: forge_firewall role, plus the CIS scan
+        what: >-
+          Only SSH from the build and bastion networks is allowed in; everything else inbound is dropped.
+          Outbound traffic is allowed.
+        why: >-
+          Cloud security groups can be changed by anyone with cloud access. The host firewall is a second
+          wall that travels with the VM.
+        how:
+          debian: >-
+            ufw, Ubuntu's own firewall. The tailoring sets var_network_filtering_service=ufw so the CIS
+            remediation does not add a second nftables firewall next to it.
+          rhel: firewalld with drop as the default zone.
+        check:
+          debian: "sudo ufw status verbose"
+          rhel: "sudo firewall-cmd --get-default-zone; sudo firewall-cmd --list-all"
+
+      - id: wireless
+        title: Wireless and Bluetooth are off
+        level: 1
+        workstationLevel: 2
+        enforcement: cis
+        what: No wireless interfaces and no Bluetooth service.
+        why: Radios bypass every network control we have. VMs have no radios, so this costs nothing.
+        check:
+          all: "nmcli radio all 2>/dev/null; systemctl is-enabled bluetooth"
+
+  - id: ssh
+    title: SSH access
+    summary: >-
+      SSH is the only way into a Forge VM. CIS hardens the server settings; Forge replaces passwords and
+      static keys with short-lived certificates.
+    items:
+      - id: ssh-certificates
+        title: Login with short-lived SSH certificates only
+        level: 0
+        enforcement: platform
+        by: forge_ssh_ca role and Vault SSH CA
+        what: >-
+          VMs trust our Vault SSH certificate authority. You get a certificate from the portal or
+          `forgectl ssh` that is valid for hours, names you, and works on one VM only
+          (principal <user>@<request-id>).
+        why: >-
+          Static keys get copied, forgotten and never removed. A certificate expires on its own, and
+          Forge refuses any certificate Vault signs for longer than asked.
+        check:
+          all: "ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub"
+
+      - id: ssh-root
+        title: No direct root login
+        level: 1
+        enforcement: cis
+        what: PermitRootLogin no. You log in as yourself and use sudo.
+        why: Every privileged action is then tied to a named person in the logs.
+        check:
+          all: "sudo sshd -T | grep permitrootlogin"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sshd_disable_root_login
+
+      - id: ssh-limits
+        title: Login attempts and idle sessions are limited
+        level: 1
+        enforcement: cis
+        what: >-
+          At most 4 authentication tries per connection, 60 seconds to log in, limits on unauthenticated
+          connections, and idle sessions are dropped.
+        why: Slows down password guessing and stops forgotten sessions staying open for someone else.
+        check:
+          all: "sudo sshd -T | grep -E 'maxauthtries|logingracetime|maxstartups|clientalive'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sshd_set_max_auth_tries
+          - xccdf_org.ssgproject.content_rule_sshd_set_login_grace_time
+
+      - id: ssh-crypto
+        title: Strong SSH ciphers, MACs and key exchange
+        level: 1
+        enforcement: cis
+        what: Weak algorithms such as CBC ciphers, MD5 or SHA-1 MACs and small Diffie-Hellman groups are refused.
+        why: An attacker who can watch or tamper with traffic should not be able to downgrade the connection.
+        how:
+          debian: Set in an sshd_config.d drop-in.
+          rhel: Taken from the system crypto policy, so SSH follows the same rules as TLS.
+        check:
+          all: "sudo sshd -T | grep -E '^(ciphers|macs|kexalgorithms)'"
+
+      - id: ssh-forwarding
+        title: SSH forwarding is disabled
+        level: 1
+        enforcement: cis
+        what: >-
+          SSH cannot be used to tunnel other traffic (port forwarding), forward X11 windows, or forward
+          your SSH agent.
+        why: >-
+          Tunnels let traffic bypass the firewall and network monitoring, and a forwarded agent can be
+          used by root on the VM to log in elsewhere as you.
+        how:
+          all: >-
+            Developer VMs allow TCP forwarding for VS Code Remote-SSH; workstations allow local forwards
+            only, for the desktop tunnel to 127.0.0.1:3389.
+        check:
+          all: "sudo sshd -T | grep -E 'disableforwarding|allowtcpforwarding|x11forwarding'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sshd_disable_forwarding
+
+      - id: ssh-allow-users
+        title: SSH limited to named users or groups (AllowUsers/AllowGroups)
+        level: 1
+        enforcement: cis
+        what: sshd accepts logins only for accounts listed in its configuration.
+        why: A service account with a weak password cannot then be used to log in over SSH.
+        how:
+          all: >-
+            Not applied: the certificate principal already names one person on one VM, which is stricter
+            than a static list.
+        check:
+          all: "sudo sshd -T | grep -E 'allowusers|allowgroups'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sshd_limit_user_access
+
+      - id: ssh-config-perms
+        title: sshd configuration and host keys are protected
+        level: 1
+        enforcement: cis
+        what: sshd_config is root-only, and private host keys are readable by root only.
+        why: A readable host key lets someone impersonate the VM; a writable config lets them change the rules.
+        check:
+          all: "ls -l /etc/ssh/sshd_config /etc/ssh/ssh_host_*_key"
+
+  - id: accounts
+    title: Accounts, passwords and sudo
+    summary: >-
+      Forge users log in with certificates, not passwords, but local accounts and sudo still need sane
+      rules for the day someone sets a password or a service account appears.
+    items:
+      - id: sudo-logging
+        title: sudo runs in a pseudo-terminal and keeps its own log
+        level: 1
+        enforcement: cis
+        what: Defaults use_pty and a dedicated sudo log file.
+        why: >-
+          use_pty stops a background program started with sudo from taking over your terminal; the log is
+          a simple record of who ran what as root.
+        check:
+          all: "sudo grep -rE 'use_pty|logfile' /etc/sudoers /etc/sudoers.d/"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sudo_add_use_pty
+          - xccdf_org.ssgproject.content_rule_sudo_custom_logfile
+
+      - id: sudo-reauth
+        title: sudo asks again after 15 minutes
+        level: 1
+        enforcement: cis
+        what: The sudo password grace period is at most 15 minutes, and no rule turns authentication off.
+        why: An unlocked terminal should not stay root forever.
+        how:
+          all: >-
+            Applies to password sudo. The VM owner signs in with an SSH certificate and has no password,
+            so their sudo is NOPASSWD; every use is audited instead (see "Every use of sudo is audited").
+        check:
+          all: "sudo grep -rE 'timestamp_timeout|!authenticate' /etc/sudoers /etc/sudoers.d/"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_sudo_require_reauthentication
+          - xccdf_org.ssgproject.content_rule_sudo_remove_no_authenticate
+
+      - id: su-restrict
+        title: su is restricted to an empty group
+        level: 1
+        enforcement: cis
+        what: Only members of a dedicated, empty group may use su; everyone uses sudo instead.
+        why: su needs the target's password and leaves a weaker trail than sudo.
+        how:
+          debian: pam_wheel in /etc/pam.d/su, group set by the CIS remediation.
+          rhel: pam_wheel with group=sugroup (an empty group the image creates).
+        check:
+          all: "grep pam_wheel /etc/pam.d/su; getent group sugroup"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_use_pam_wheel_group_for_su
+
+      - id: password-quality
+        title: Passwords are long and varied
+        level: 1
+        enforcement: cis
+        what: At least 14 characters with a mix of character classes, checked by pam_pwquality.
+        why: Short or simple passwords fall to guessing in minutes once a hash leaks.
+        check:
+          all: "grep -rE 'minlen|minclass' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_password_pam_minlen
+          - xccdf_org.ssgproject.content_rule_accounts_password_pam_minclass
+
+      - id: lockout
+        title: Accounts lock after failed logins
+        level: 1
+        enforcement: cis
+        what: pam_faillock locks an account for 15 minutes after 5 failed password attempts.
+        why: Turns online password guessing from minutes into years.
+        how:
+          debian: pam_faillock lines added with pam-auth-update.
+          rhel: authselect's with-faillock feature (the image selects an authselect profile first, so this sticks).
+        check:
+          all: "grep -E 'deny|unlock_time' /etc/security/faillock.conf"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_passwords_pam_faillock_deny
+          - xccdf_org.ssgproject.content_rule_accounts_passwords_pam_faillock_unlock_time
+
+      - id: password-storage
+        title: Strong password hashing and no reuse
+        level: 1
+        enforcement: cis
+        what: Password hashes use yescrypt or SHA-512, and the last 24 passwords cannot be reused.
+        why: A strong hash makes a stolen /etc/shadow far slower to crack.
+        how:
+          debian: Ubuntu 24.04 uses yescrypt by default.
+          rhel: SHA-512 set through authselect and /etc/login.defs.
+        check:
+          all: "grep ENCRYPT_METHOD /etc/login.defs"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_password_pam_unix_remember
+
+      - id: password-aging
+        title: Passwords expire and unused accounts are disabled
+        level: 1
+        enforcement: cis
+        what: Maximum password age 365 days, warning 7 days before, and accounts disabled 45 days after expiry.
+        why: Limits how long a leaked password stays useful. With certificate login this mostly affects local service accounts.
+        check:
+          all: "grep -E '^PASS_(MAX|WARN)' /etc/login.defs; useradd -D | grep INACTIVE"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_maximum_age_login_defs
+          - xccdf_org.ssgproject.content_rule_accounts_password_warn_age_login_defs
+          - xccdf_org.ssgproject.content_rule_account_disable_post_pw_expiration
+
+      - id: root-and-system-accounts
+        title: root is the only UID 0, and system accounts cannot log in
+        level: 1
+        enforcement: cis
+        what: No other account has user ID 0, and service accounts have a nologin shell.
+        why: A second UID 0 account is a classic backdoor; a service account with a shell is an easy target.
+        check:
+          all: "awk -F: '$3==0' /etc/passwd"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_no_uid_except_zero
+          - xccdf_org.ssgproject.content_rule_no_shelllogin_for_systemaccounts
+
+      - id: shell-defaults
+        title: Safe shell defaults (umask 027, idle timeout)
+        level: 1
+        enforcement: cis
+        what: New files are not readable by everyone (umask 027), and idle shells close after 15 minutes (TMOUT).
+        why: Stops files leaking to other users by default and closes forgotten root shells.
+        check:
+          all: "umask; echo $TMOUT"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_accounts_tmout
+
+      - id: pam-management
+        title: PAM is managed by the distro's tool
+        level: 1
+        enforcement: platform
+        by: forge_base role (authselect on RHEL family)
+        distros: [rocky-9, rhel-8, rhel-9]
+        what: >-
+          PAM, the login plug-in system, is configured through authselect rather than by editing files by hand.
+        why: >-
+          Hand edits are overwritten by the next update; authselect keeps lockout and password rules in place.
+        how:
+          all: >-
+            Some cloud images ship without an authselect profile, so forge_base selects the sssd profile
+            before hardening.
+        check:
+          all: "authselect current"
+
+  - id: logging
+    title: Logging and auditing
+    summary: >-
+      What happened, who did it and when. Logs leave the VM in real time, so an intruder who deletes
+      local logs is still seen in the SIEM.
+    items:
+      - id: central-logging
+        title: Logs are sent to the central SIEM
+        level: 1
+        enforcement: platform
+        by: forge_siem_forwarder role
+        what: >-
+          rsyslog forwards system, auth, audit and AIDE events over TLS to the SIEM, each stamped with the
+          VM's request ID, owner and role.
+        why: Local logs can be wiped by whoever breaks in. Copies they cannot reach are what investigators rely on.
+        check:
+          all: "ls /etc/rsyslog.d/; systemctl status rsyslog"
+
+      - id: journald
+        title: journald keeps logs on disk and passes them on
+        level: 1
+        enforcement: cis
+        what: The systemd journal is stored persistently, compressed, and forwarded to rsyslog.
+        why: Logs that live only in memory vanish on reboot, which is exactly when you want them.
+        check:
+          all: "grep -rE 'Storage|Compress|ForwardToSyslog' /etc/systemd/journald.conf /etc/systemd/journald.conf.d/"
+
+      - id: log-permissions
+        title: Log files are not readable by everyone
+        level: 1
+        enforcement: cis
+        what: Files in /var/log are owned by root or the logging service and not world-readable.
+        why: Logs contain usernames, IP addresses and sometimes secrets typed in the wrong place.
+        check:
+          all: "find /var/log -type f -perm /o+r | head"
+
+      - id: auditd
+        title: auditd is installed and running
+        level: 2
+        enforcement: platform
+        by: forge_auditd role
+        what: >-
+          The Linux audit system records security events at kernel level, such as file changes, privileged
+          commands and logins.
+        why: It sees what applications don't log, and an intruder cannot easily hide from it.
+        how:
+          all: Forge installs auditd on every image and sends its events to syslog (local6) and on to the SIEM.
+        check:
+          all: "sudo auditctl -s"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_package_audit_installed
+          - xccdf_org.ssgproject.content_rule_service_auditd_enabled
+
+      - id: audit-boot
+        title: Auditing starts at boot with a large buffer
+        level: 2
+        enforcement: none
+        what: audit=1 and audit_backlog_limit=8192 on the kernel command line.
+        why: >-
+          Without audit=1, processes started before auditd are never audited. A small buffer drops events
+          under load, which is exactly when an attack is noisy.
+        check:
+          all: "cat /proc/cmdline | tr ' ' '\\n' | grep audit"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_grub2_audit_argument
+          - xccdf_org.ssgproject.content_rule_grub2_audit_backlog_limit_argument
+
+      - id: audit-modules
+        title: Kernel module loading and unloading is audited
+        level: 2
+        enforcement: none
+        what: Every call that loads or removes a kernel module is recorded.
+        why: Rootkits load as kernel modules, and attackers unload security modules such as the Falcon sensor.
+        check:
+          all: "sudo auditctl -l | grep -E 'init_module|delete_module'"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_init
+          - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_finit
+          - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_delete
+
+      - id: audit-sudo
+        title: Every use of sudo is audited
+        level: 2
+        enforcement: none
+        what: The audit log records each execution of sudo, with the real user behind it.
+        why: Privilege use is the highest-signal event on a server; the audit record survives even if the sudo log is edited.
+        check:
+          all: "sudo auditctl -l | grep /usr/bin/sudo"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_audit_rules_privileged_commands_sudo
+
+      - id: audit-tamper
+        title: Tampering with security tools is audited
+        level: 0
+        enforcement: platform
+        by: forge_auditd role (99-forge-tamper.rules)
+        what: >-
+          Changes to the Falcon sensor, log forwarding, audit, osquery and Forge configuration, plus every
+          systemctl run by a person, are recorded with keys the SIEM alerts on.
+        why: Developers keep sudo and can stop agents; the goal is that doing so is always seen before the agent goes quiet.
+        check:
+          all: "sudo auditctl -l | grep forge_tamper"
+
+      - id: audit-broad
+        title: Broader audit rules (time changes, identity files, permission changes, mounts, deletions)
+        level: 2
+        enforcement: none
+        what: >-
+          Level 2 asks for a long list of audit rules, including changes to /etc/passwd and sudoers,
+          clock changes, failed file access, mounts and file deletion, and an immutable audit configuration.
+        why: Together they give a detailed trail for investigations.
+        how:
+          all: >-
+            Not applied yet: they generate a lot of volume. Forge chose the high-signal subset above, and
+            Falcon and osquery cover much of the rest.
+        check:
+          all: "sudo auditctl -l | wc -l"
+
+      - id: audit-storage
+        title: Audit log retention and full-disk behaviour
+        level: 2
+        enforcement: none
+        what: auditd keeps its logs instead of rotating them away, and acts when the disk fills.
+        why: An attacker can flood the log to push evidence out.
+        how:
+          all: Events reach the SIEM in real time, which is where retention is managed; local settings are left as shipped.
+        check:
+          all: "grep -E 'max_log_file_action|space_left_action' /etc/audit/auditd.conf"
+
+  - id: files
+    title: File permissions and housekeeping
+    summary: The basics that scanners check on every run and that drift when people make quick fixes by hand.
+    items:
+      - id: identity-files
+        title: Account files have strict permissions
+        level: 1
+        enforcement: cis
+        what: /etc/passwd and /etc/group are readable but not writable by others; /etc/shadow and /etc/gshadow are not readable by others.
+        why: The shadow files hold password hashes; write access to passwd would let anyone create a root account.
+        check:
+          all: "stat -c '%a %U:%G %n' /etc/passwd /etc/shadow /etc/group /etc/gshadow"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_file_permissions_etc_shadow
+          - xccdf_org.ssgproject.content_rule_file_permissions_etc_passwd
+
+      - id: world-writable
+        title: No stray world-writable files; shared folders have the sticky bit
+        level: 1
+        enforcement: cis
+        what: >-
+          No file is writable by everyone, and folders that must be (such as /tmp) have the sticky bit so
+          people can only delete their own files.
+        why: A world-writable script or config is a free privilege escalation for anyone who finds it.
+        check:
+          all: "sudo find / -xdev -type f -perm -0002 2>/dev/null | head"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_file_permissions_unauthorized_world_writable
+          - xccdf_org.ssgproject.content_rule_dir_perms_world_writable_sticky_bits
+
+      - id: unowned
+        title: No files without an owner
+        level: 1
+        enforcement: cis
+        what: Every file belongs to an existing user and group.
+        why: If a new account later gets the old ID, it silently inherits those files.
+        check:
+          all: "sudo find / -xdev \\( -nouser -o -nogroup \\) 2>/dev/null | head"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_no_files_unowned_by_user
+
+      - id: account-hygiene
+        title: No empty passwords or duplicate IDs
+        level: 1
+        enforcement: cis
+        what: No account has an empty password, and no two accounts or groups share a name or ID.
+        why: Empty passwords need no guessing; duplicate IDs make logs point at the wrong person.
+        check:
+          all: "sudo awk -F: '$2==\"\"' /etc/shadow"
+        ruleIds:
+          - xccdf_org.ssgproject.content_rule_no_empty_passwords
+
+      - id: cron-access
+        title: Only root can use cron and at
+        level: 1
+        enforcement: cis
+        what: cron.allow and at.allow restrict scheduled jobs to root, and the cron folders are root-only.
+        why: Scheduled jobs are a common way to keep a foothold after a reboot.
+        check:
+          all: "ls -l /etc/cron.allow /etc/at.allow /etc/crontab"
+
+  - id: forge
+    title: Beyond CIS
+    summary: Controls Forge adds that no CIS benchmark asks for, aimed at detection and response.
+    items:
+      - id: edr
+        title: CrowdStrike Falcon sensor
+        level: 0
+        enforcement: platform
+        by: forge_falcon role
+        what: The Falcon EDR sensor is installed in every image and registers on first boot with the VM's grouping tags.
+        why: It detects and can stop attacks in progress, which no configuration setting can.
+        check:
+          all: "sudo /opt/CrowdStrike/falconctl -g --rfm-state --aid"
+
+      - id: osquery
+        title: osquery inventory
+        level: 0
+        enforcement: platform
+        by: forge_osquery role
+        what: osquery reports installed packages, listening ports, users and other state on a schedule.
+        why: Lets the security team ask "which VMs have X?" across the fleet in seconds.
+        check:
+          all: "systemctl status osqueryd"
+
+      - id: compliance-rescans
+        title: Weekly compliance rescans
+        level: 0
+        enforcement: platform
+        by: forge_agent role (forge-compliance-scan timer)
+        what: >-
+          Each VM reruns the same tailored OpenSCAP scan every week and reports the result to the portal and
+          the SIEM, so drift from this baseline is visible.
+        why: Hardening decays as people change things; a scan only at build time would miss it.
+        check:
+          all: "systemctl list-timers forge-compliance-scan*"

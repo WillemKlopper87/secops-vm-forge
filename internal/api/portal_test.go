@@ -182,3 +182,35 @@ func TestFleetAndDetailShowWeeklyScan(t *testing.T) {
 		t.Fatal("detail page must list failing rules, escaped")
 	}
 }
+
+func TestBaselinePage(t *testing.T) {
+	e := newServer(t)
+	resp, body := e.page(t, devA, "GET", "/baseline?distro=rocky-9&role=developer", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if strings.Contains(body, "<script>") || strings.Contains(body, "style=") {
+		t.Fatal("inline script/style would be blocked by the CSP")
+	}
+	for _, want := range []string{
+		"Hardening baseline", "Rocky Linux 9", `aria-current="page">Developer`,
+		"EXC-IMG-001", "ADD-IMG-001", "EXC-DEV-002", "relaxed on Developer",
+		"getenforce", "xccdf_org.ssgproject.content_profile_cis_server_l1", "DEFAULT:NO-SHA1",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page missing %q", want)
+		}
+	}
+	// Ubuntu shows its own tools and no RHEL-only controls.
+	_, body = e.page(t, devA, "GET", "/baseline?distro=ubuntu-24.04", nil)
+	if !strings.Contains(body, "ufw") || strings.Contains(body, "update-crypto-policies --show") {
+		t.Error("ubuntu page shows the wrong distro details")
+	}
+	// Unknown values fall back to defaults instead of failing.
+	if r, _ := e.page(t, devA, "GET", "/baseline?distro=nope&role=../x", nil); r.StatusCode != http.StatusOK {
+		t.Errorf("fallback status %d", r.StatusCode)
+	}
+	if r, _ := e.page(t, anon, "GET", "/baseline", nil); r.StatusCode == http.StatusOK {
+		t.Error("baseline page served to an anonymous user")
+	}
+}

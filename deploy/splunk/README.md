@@ -1,7 +1,10 @@
 # Connecting Forge to Splunk
 
 Forge images send selected host logs to Splunk over **syslog on TCP with
-TLS**, port 6514 by default. Each line is one JSON event (the `ForgeJSON`
+TLS**, port 6514 by default: authentication and sudo, audit events (`local6`),
+AIDE reports (`local5`, tag `forge-aide`), weekly compliance scan results
+(`local5`, tag `forge-compliance`), osquery inventory (`local3`), kernel
+messages and anything at warning level or worse. Each line is one JSON event (the `ForgeJSON`
 template). After provisioning, the worker searches Splunk for a one-time
 nonce the VM logged. That proves the whole path works before the VM is
 handed over. Two Splunk-side pieces are needed:
@@ -99,3 +102,12 @@ that the certificate name matches. It also runs the same search Forge's
 gate runs. Commit `infra/ansible/group_vars/all.yml`, then put `siem.url`,
 `siem.index` and `SIEM_TOKEN` into the worker config (see
 `deploy/worker.example.yaml`).
+
+## Alerts worth setting up
+
+| Search for | Means |
+|---|---|
+| `forge-compliance` events with `result=drift` or `result=error` | A VM no longer passes its baseline, or its weekly scan failed |
+| `forge-aide` reports listing changed files | System files changed outside a package update |
+| audit keys starting `forge_tamper` or `forge_systemctl` | Someone changed or stopped Falcon, logging, audit or Forge itself |
+| No events from a host for 30 minutes | The forwarder or the VM stopped; Forge's hourly fleet check also flags this |

@@ -15,7 +15,7 @@ import (
 )
 
 // fakeVault signs with a real CA key; misbehave lets a test simulate a
-// misconfigured role that adds principals or extensions.
+// misconfigured role that adds principals or extensions, or signs for too long.
 func fakeVault(t *testing.T, misbehave string) *httptest.Server {
 	_, caPriv, _ := ed25519.GenerateKey(rand.Reader)
 	ca, _ := ssh.NewSignerFromKey(caPriv)
@@ -43,9 +43,16 @@ func fakeVault(t *testing.T, misbehave string) *httptest.Server {
 		case "extensions":
 			ext = map[string]string{"permit-pty": "", "permit-agent-forwarding": ""}
 		}
+		validBefore := uint64(time.Now().Add(8 * time.Hour).Unix())
+		switch misbehave {
+		case "lifetime":
+			validBefore = uint64(time.Now().Add(30 * 24 * time.Hour).Unix())
+		case "forever":
+			validBefore = ssh.CertTimeInfinity
+		}
 		c := &ssh.Certificate{
 			Key: pk, CertType: ssh.UserCert, KeyId: "forge", ValidPrincipals: principals,
-			ValidAfter: uint64(time.Now().Unix()), ValidBefore: uint64(time.Now().Add(8 * time.Hour).Unix()),
+			ValidAfter: uint64(time.Now().Unix()), ValidBefore: validBefore,
 			Permissions: ssh.Permissions{Extensions: ext},
 		}
 		if err := c.SignCert(rand.Reader, ca); err != nil {
@@ -75,7 +82,7 @@ func TestSign(t *testing.T) {
 }
 
 func TestRejectsOverbroadCertificates(t *testing.T) {
-	for _, mode := range []string{"principals", "extensions"} {
+	for _, mode := range []string{"principals", "extensions", "lifetime", "forever"} {
 		srv := fakeVault(t, mode)
 		s := &Signer{Addr: srv.URL, Mount: "ssh-client-signer", Role: "forge-user", Token: "vt"}
 		if _, err := s.Sign(context.Background(), userKey(t), "dev@req-1", false); err == nil {

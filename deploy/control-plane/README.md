@@ -19,7 +19,7 @@ forge-worker as systemd services, and Caddy in front for TLS.
 | `gen-secrets.sh` | run once | Generates callback key, session key, database password and URL into `/etc/forge/secrets.env` |
 | `gen-temporal-certs.sh` | run once | Private CA plus server and client certificates for Temporal, in `/etc/forge/temporal-tls` |
 | `forge.env.example` | `/etc/forge/forge.env` | Settings both services share |
-| `api.env.example` | `/etc/forge/api.env` | Portal, OIDC, quota, Vault |
+| `api.env.example` | `/etc/forge/api.env` | Portal, sign-in (local accounts or OIDC), quota, Vault |
 | `worker.env.example` | `/etc/forge/worker.env` | Backend mode and worker config path |
 | `forge-api.service`, `forge-worker.service` | `/etc/systemd/system/` | Hardened units, run as user `forge` |
 | `Caddyfile.example` | `/etc/caddy/Caddyfile` | TLS for the public name, callbacks included |
@@ -69,6 +69,27 @@ sudo cp deploy/control-plane/Caddyfile.example /etc/caddy/Caddyfile   # set host
 sudo systemctl reload caddy
 ```
 
+### Sign-in for the pilot: local accounts
+
+Until the IdP is connected (decision 14), the portal uses Forge's own accounts. In
+`/etc/forge/api.env` set:
+
+```sh
+FORGE_AUTH=local
+FORGE_EMAIL_DOMAINS=corp.io        # only these addresses may register
+# FORGE_IDLE_TIMEOUT=30m           # optional; sessions last 8 h, idle ones end sooner
+```
+
+Then create the first administrator (password on stdin, so it stays out of shell history):
+
+```sh
+# FORGE_DATABASE_URL is the value gen-secrets.sh wrote to /etc/forge/secrets.env
+sudo -u forge FORGE_DATABASE_URL='postgres://...' /opt/forge/bin/forge-api create-admin -email you@corp.io -name "Your Name" < pw.txt
+```
+
+Everyone else registers at `/auth/register`; an administrator approves them on `/admin/users`.
+Approvers, SecOps and administrators must enrol TOTP. See the repository README for the details.
+
 ## Check it in dry-run first
 
 Before connecting real systems, run one request with fake cloud, Falcon and
@@ -112,7 +133,9 @@ real database: its image IDs are placeholders.
   put `ca.key` back, run `gen-temporal-certs.sh`, then restart the compose
   stack and both services.
 - Keys: rotating `FORGE_CALLBACK_KEY` invalidates callbacks of VMs being
-  built at that moment; rotating `FORGE_SESSION_KEY` signs everyone out.
+  built at that moment; rotating `FORGE_SESSION_KEY` signs everyone out and,
+  with local accounts, also invalidates every TOTP enrolment (the secrets are
+  encrypted with it), so users must enrol again.
 
 ## Why Temporal needs certificates
 
@@ -125,6 +148,7 @@ settings refuses to start rather than fall back to plaintext, and one with
 none logs a warning.
 
 One host means no high availability: while it is down no new requests are
-accepted, and running VMs are unaffected. Session revocations are kept in
-memory, so a forge-api restart forgets them (sessions still expire within
-`FORGE_SESSION_TTL`).
+accepted, and running VMs are unaffected. With OIDC, session revocations are
+kept in memory, so a forge-api restart forgets them (sessions still expire
+within `FORGE_SESSION_TTL`). Local-account sessions live in Postgres and
+survive restarts.

@@ -9,3 +9,6 @@ var Catalog []byte
 
 //go:embed images.yaml
 var Images []byte
+
+//go:embed baseline.yaml
+var Baseline []byte

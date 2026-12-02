@@ -2,7 +2,9 @@
 
 Declarative "data plane". Packer, Ansible, OpenSCAP and OpenTofu stay in their
 native formats; Go (`forge-imagereg`) glues them together and enforces gates.
-Pilot scope: **AWS, Ubuntu 24.04 + Rocky Linux 9**.
+Distros: **Ubuntu 24.04, Rocky Linux 9, RHEL 8, RHEL 9**, on AWS, Azure and vSphere (12 builds,
+listed in `packer/builds.json`). The pilot starts on AWS. The portal's Baseline page explains each
+hardening control these images apply.
 
 ## Build flow
 
@@ -13,10 +15,10 @@ Pilot scope: **AWS, Ubuntu 24.04 + Rocky Linux 9**.
 | 2 | verify catalog rule/profile IDs against **this** datastream | `forge-imagereg tailor -datastream` | an exception names a rule that doesn't exist; `infra/oscap` is stale |
 | 3 | generate CIS remediation from the tailored profile | `ansible/image-cis-generate.yml` | — |
 | 4 | apply it | `ansible/image-cis-apply.yml` | remediation errors |
-| 5 | auditd tamper rules, rsyslog→SIEM (TLS), Falcon (no AID), osquery, forge-agent, auto security updates | `ansible/image-agents.yml` | any pin/secret is unset |
+| 5 | auditd tamper rules, rsyslog→SIEM (TLS), AIDE, Falcon (no AID), osquery, forge-agent, auto security updates | `ansible/image-agents.yml` | any pin/secret is unset |
 | 6 | OpenSCAP scan → ARF + HTML | `ansible/image-scan.yml` | oscap errors |
 | 7 | **gate** | `forge-imagereg gate` | any rule fails, or fewer than `minEvaluatedRules` evaluated |
-| 8 | seal: delete Falcon AID, machine-id, host keys, osquery DB, forwarder queue, logs | `ansible/image-seal.yml` | an AID is still set; machine-id not reset |
+| 8 | seal: delete Falcon AID, machine-id, host keys, osquery DB, forwarder queue, logs; unregister from Red Hat (RHEL); rebuild the AIDE database last | `ansible/image-seal.yml` | an AID is still set; machine-id not reset |
 | 9 | register | `scripts/image-register.sh` → Postgres, or `catalog/images.yaml` to commit | register re-scores and refuses failing ARFs |
 
 Hardening and scanning use the **same datastream and tailoring file**, so what
@@ -49,7 +51,7 @@ same on a laptop, on a build VM, or under any CI system; the files in
 | `make image-factory` | — | `check` then `image`: what the build VM's timer runs |
 | `make image-register IMAGE_VERSION=…` | `image-register.sh` | re-register an earlier build from its evidence |
 | `make bundle` | `bundle-publish.sh` | test, lint, sign, verify and (if `BUNDLE_BUCKET`) upload the provisioning bundle |
-| `make catalog-check [BASE=origin/main]` | `catalog-check.sh` | catalog tests + lint, Molecule for changed modules (if installed) |
+| `make catalog-check [BASE=origin/main]` | `catalog-check.sh` | catalog tests + lint, Molecule for changed modules (if installed; `ALL_MODULES=1` for all; docker-ce and vscode-server use the privileged `catalog-systemd` scenario) |
 
 `DRY_RUN=1` prints the packer / register / upload commands instead of running
 them. `SKIP_LINT=1`, `SKIP_PACKER=1` and `SKIP_VULN=1` skip those checks on
@@ -123,9 +125,9 @@ Packer template.
 
 | Path | What |
 |---|---|
-| `packer/forge.pkr.hcl` | Two `amazon-ebs` sources, 8 ordered steps, encrypted AMI, IMDSv2, 90-day deprecation |
+| `packer/forge.pkr.hcl` | `amazon-ebs`, `azure-arm` and `vsphere-clone` sources (× 4 distros, see `builds.json`), ordered steps, encrypted AMI, IMDSv2, 90-day deprecation |
 | `ansible/roles/forge_base` | Full upgrade, openscap-scanner, ansible-core (for provision-time pull), `/tmp` tmpfs |
-| `ansible/roles/forge_firewall` | ufw (Ubuntu, unused nftables package removed) / firewalld (Rocky) default-deny, SSH from allowed CIDRs only |
+| `ansible/roles/forge_firewall` | ufw (Ubuntu, unused nftables package removed) / firewalld (RHEL family) default-deny, SSH from allowed CIDRs only |
 | `ansible/roles/forge_ssg` | Pinned SCAP content, tailoring files, remediation generation |
 | `ansible/roles/forge_auditd` | Tamper-detection audit rules; audit → syslog (local6) |
 | `ansible/roles/forge_siem_forwarder` | rsyslog → SIEM, TLS x509/name, disk-assisted queue, JSON with Forge metadata; optional audit-key filter (`siem_audit_keys`) |
@@ -136,11 +138,13 @@ Packer template.
 | `ansible/roles/forge_updates` | unattended-upgrades / dnf-automatic, security only, no auto-reboot |
 | `ansible/roles/forge_scan`, `forge_seal` | Scan + fetch; identity removal with assertions |
 | `oscap/` | Generated tailoring files (do not edit; `make tailor`) |
-| `tofu/modules/aws-vm` | Provision-time VM module (Phase 2) |
+| `tofu/modules/aws-vm`, `azure-vm`, `vsphere-vm` | Provision-time VM modules (Phases 2 and 4) |
 | `infra_test.go` | Consistency checks between these files and the Go code |
 
-Provider-specific runtime operations (`Isolate`/`Release`/`Stop`/`Start`) are
-Phase 2 work in a Go adapter implementing `activities.Provisioner`.
+Runtime operations (`Isolate`/`Release`/`Stop`/`Start`) are in
+`internal/provision/tofu.go`: quarantine swaps the security group, NSG or port
+group through OpenTofu; power state goes through the Azure and vCenter APIs
+(`internal/integrations/azurevm`, `vspherevm`).
 
 ## Weekly compliance scans
 
@@ -231,8 +235,10 @@ The model's output is only ever a plan; the role comes from a fixed template
 (`internal/scaffold/render.go`) that uses `ansible.builtin` modules, checksums
 every download, installs into versioned directories under `/opt`, links into
 `/usr/local/bin`, and verifies the installed version. Molecule
-(`provision/molecule/catalog`) can't test modules that need systemd services
-(such as Docker); review those by hand.
+(`provision/molecule/catalog`) installs each module on Ubuntu 24.04 and Rocky 9
+containers and runs it twice to prove a rerun changes nothing. Modules that need
+systemd (docker-ce, vscode-server) use `provision/molecule/catalog-systemd`:
+privileged containers running systemd, plus a verify step.
 
 ## Provisioning bundle (Phase 2)
 
@@ -246,8 +252,8 @@ then `ansible-playbook -c local site.yml -e @/etc/forge/ansible-vars.json` appli
 | `forge_owner_account` | Owner's account (no password, no keys), principals file listing only `<user>@<request-id>` (certificates work on this VM only), sudo for developers |
 | `server_overlay` | Asserts strict CIS state (forwarding off, no dev tooling) |
 | `developer_overlay` | EXC-DEV-001..003 exactly, then asserts the *effective* state (`sysctl`, `sshd -T`, `findmnt`, `auditctl`) |
-| `workstation_overlay` | Fails on purpose until Phase 4 (the role is also disabled in the catalog) |
-| `catalog_*` (7) | Docker (repo key fingerprint checked), Python 3.12 + uv, Node.js, PostgreSQL client, Go, kubectl + helm, VS Code Server prerequisites |
+| `workstation_overlay` | XFCE over xrdp bound to 127.0.0.1, reached through the SSH certificate tunnel (EXC-WKS-001) |
+| `catalog_*` (7) | Docker (repo key fingerprint checked per family), Python 3.12 + uv, Node.js, PostgreSQL client, Go, kubectl + helm, VS Code Server prerequisites. Ubuntu and Rocky only for now; RHEL VMs get no catalog modules |
 
 Rules: `ansible.builtin` modules only (hosts have no extra collections), every
 download checksum-pinned in `provision/group_vars/all.yml`, pins must match the

@@ -49,6 +49,9 @@ type Cert struct {
 	ValidBefore time.Time `json:"validBefore"`
 }
 
+// certClockSkew allows for the Forge and Vault clocks drifting apart.
+const certClockSkew = 5 * time.Minute
+
 // Sign signs pubKey for exactly one principal. portForwarding adds the
 // permit-port-forwarding extension (needed for VS Code Remote-SSH and the
 // developer role's documented SSH-forwarding exception).
@@ -119,10 +122,16 @@ func (s *Signer) Sign(ctx context.Context, pubKey, principal string, portForward
 			return Cert{}, fmt.Errorf("vault certificate has unrequested extension %s", k)
 		}
 	}
+	// Nor one that lives longer than asked: a role with a large max_ttl, or a
+	// "forever" certificate, would outlive the lease and its revocation.
+	latest := time.Now().Add(ttl + certClockSkew)
+	if cert.ValidBefore == ssh.CertTimeInfinity || cert.ValidBefore > uint64(latest.Unix()) {
+		return Cert{}, fmt.Errorf("vault certificate is valid for longer than the requested %s", ttl)
+	}
 	return Cert{
 		Certificate: strings.TrimSpace(res.Data.SignedKey),
 		Principal:   principal,
-		ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC(),
+		ValidBefore: time.Unix(int64(cert.ValidBefore), 0).UTC(), // #nosec G115 -- bounded by the lifetime check above
 	}, nil
 }
 

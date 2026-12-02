@@ -1,0 +1,109 @@
+{{define "status"}}{{if eq . "enforced"}}<span class="mark mark-ok" aria-hidden="true">✓</span><span class="state st-enforced">Enforced · CIS L1</span>{{else if eq . "added"}}<span class="mark mark-ok" aria-hidden="true">✓</span><span class="state st-added">Forge addition</span>{{else if eq . "platform"}}<span class="mark mark-ok" aria-hidden="true">✓</span><span class="state st-platform">Forge platform</span>{{else if eq . "exception"}}<span class="mark mark-bad" aria-hidden="true">✕</span><span class="state st-exception">Exception</span>{{else if eq . "planned"}}<span class="mark mark-warn" aria-hidden="true">◷</span><span class="state st-planned">Planned</span>{{else}}<span class="mark mark-none" aria-hidden="true">○</span><span class="state st-none">Not enforced</span>{{end}}{{end}}
+
+{{define "level"}}{{if eq . 0}}<span class="tag lvl lvl0">Forge</span>{{else if eq . 1}}<span class="tag lvl lvl1">CIS L1</span>{{else}}<span class="tag lvl lvl2">CIS L2</span>{{end}}{{end}}
+
+{{define "content"}}
+{{$d := .Data}}
+<section class="card">
+  <h1>Hardening baseline</h1>
+  <p>Every Forge image is hardened against the <strong>CIS Benchmark</strong> for its distro: a public, consensus list of
+    secure settings published by the Center for Internet Security. This page lists those controls in plain words:
+    what each one does, why it matters, how Forge applies it, and a command to check it yourself on a VM.</p>
+  <div class="explain">
+    <div><strong>CIS Level 1</strong>: settings that make a system clearly safer with little impact on how it is
+      used. Forge applies the whole Level 1 profile and scans every image and VM against it.</div>
+    <div><strong>CIS Level 2</strong>: stricter "defence in depth" settings that can get in the way. Forge adds a
+      reviewed selection of them (the <em>additions register</em>) instead of the full set.</div>
+    <div><strong>Exceptions</strong>: Level 1 rules Forge deliberately does not apply, each with a reason, an
+      approver and a review date. Some roles also relax specific rules, such as SSH forwarding on developer VMs.</div>
+  </div>
+</section>
+
+<section class="card">
+  <nav class="baseline-pick" aria-label="Choose distro and role">
+    <div>
+      <span class="pick-label">Distro</span>
+      <div class="pills">
+      {{range $d.Catalog.Distros}}<a class="pill{{if eq .ID $d.Distro.ID}} active{{end}}" href="/baseline?distro={{.ID}}&amp;role={{$d.Role.ID}}"{{if eq .ID $d.Distro.ID}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+      </div>
+    </div>
+    <div>
+      <span class="pick-label">Role</span>
+      <div class="pills">
+      {{range $d.Catalog.Roles}}<a class="pill{{if eq .ID $d.Role.ID}} active{{end}}" href="/baseline?distro={{$d.Distro.ID}}&amp;role={{.ID}}"{{if eq .ID $d.Role.ID}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+      </div>
+    </div>
+  </nav>
+
+  <div class="tally">
+    <div><strong>{{$d.Summary.Total}}</strong><span>controls explained</span></div>
+    <div class="ok"><strong>{{$d.Summary.Enforced}}</strong><span>CIS Level 1</span></div>
+    <div class="ok"><strong>{{$d.Summary.Added}}</strong><span>Forge additions (Level 2)</span></div>
+    <div class="ok"><strong>{{$d.Summary.Platform}}</strong><span>Forge platform</span></div>
+    <div class="bad"><strong>{{$d.Summary.Exception}}</strong><span>exceptions</span></div>
+    <div class="warn"><strong>{{$d.Summary.Planned}}</strong><span>planned</span></div>
+    <div class="none"><strong>{{$d.Summary.NotEnforced}}</strong><span>not enforced</span></div>
+  </div>
+
+  <dl class="gate profile">
+    <dt>Upstream profile</dt><dd class="mono">{{$d.Profile}}</dd>
+    <dt>Forge tailoring</dt><dd class="mono">infra/oscap/{{$d.Distro.ID}}-{{$d.Role.OSCAPBase}}.xml</dd>
+    <dt>Content</dt><dd class="mono">{{$d.Distro.SSGDatastream}}</dd>
+    <dt>Access control</dt><dd>{{if eq $d.Distro.MAC "selinux"}}SELinux{{else}}AppArmor{{end}} · {{$d.Distro.Family}} family</dd>
+    {{if $d.Values}}<dt>Values set</dt><dd class="mono">{{range $k, $v := $d.Values}}{{$k}} = {{$v}}<br>{{end}}</dd>{{end}}
+  </dl>
+  <p class="hint">The full rule list is in the tailoring file and in each VM's scan report. This page covers the controls
+    worth understanding, grouped the way the benchmark groups them. Open any line for the details.</p>
+</section>
+
+{{range $d.Sections}}
+<section class="card baseline-section" id="{{.ID}}">
+  <h2>{{.Title}}</h2>
+  {{if .Summary}}<p class="muted">{{.Summary}}</p>{{end}}
+  <ul class="checklist">
+  {{range .Views}}
+    <li class="ctl ctl-{{.Status}}" id="ctl-{{.ID}}">
+      <details>
+        <summary>
+          {{template "status" .Status}}
+          <span class="ctl-title">{{.Title}}</span>
+          {{template "level" .EffectiveLevel}}
+          {{if .Relaxed}}<span class="tag relaxed">relaxed on {{$d.Role.Name}}</span>{{end}}
+        </summary>
+        <div class="ctl-body">
+          <dl>
+            <dt>What it is</dt><dd>{{.What}}</dd>
+            <dt>Why it matters</dt><dd>{{.Why}}</dd>
+            {{if .HowText}}<dt>On {{$d.Distro.Name}}</dt><dd>{{.HowText}}</dd>{{end}}
+            {{if .By}}<dt>Applied by</dt><dd>{{.By}}</dd>{{end}}
+            {{if .Command}}<dt>Check it yourself</dt><dd><code class="cmd">{{.Command}}</code></dd>{{end}}
+          </dl>
+          {{with .Register}}
+          <div class="register">
+            <strong class="mono">{{.ID}}</strong> {{.Description}}
+            <div>{{.Reason}}</div>
+            <div class="small muted">Approved by {{.ApprovedBy}} · review by {{.ReviewBy}}</div>
+          </div>
+          {{end}}
+          {{range .Relaxed}}
+          <div class="register relaxed">
+            <strong class="mono">{{.ID}}</strong> On {{$d.Role.Name}} VMs: {{.Description}}. The scan allows this rule to fail there.
+          </div>
+          {{end}}
+          {{if .RuleIDs}}
+          <div class="rules small muted">OpenSCAP rules: {{range $i, $r := .RuleIDs}}{{if $i}}, {{end}}<span class="mono">{{$r}}</span>{{end}}</div>
+          {{end}}
+        </div>
+      </details>
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{end}}
+
+<section class="card">
+  <p class="small muted">Explanations are written by the Forge team. The licensed CIS Benchmark documents remain the reference
+    for exact wording, numbering and levels. A VM's own scan report is the authority on what passes on that VM.
+    Status here is worked out from the catalog's additions and exceptions registers (catalog {{$d.Catalog.Version}}).</p>
+</section>
+{{end}}

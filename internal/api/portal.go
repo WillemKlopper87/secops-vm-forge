@@ -38,7 +38,7 @@ var pages = func() map[string]*template.Template {
 		"has":  slices.Contains[[]string],
 	}
 	out := map[string]*template.Template{}
-	for _, name := range []string{"requests", "new", "detail", "fleet", "catalog", "error", "login", "register", "mfa", "account", "users", "user"} {
+	for _, name := range []string{"requests", "new", "detail", "fleet", "catalog", "error", "login", "register", "mfa", "account", "users", "user", "baseline"} {
 		out[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "web/templates/layout.html", "web/templates/"+name+".html"))
 	}
@@ -109,6 +109,7 @@ func (s *Server) portalRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /requests/{id}/quarantine", s.page(s.pageQuarantine))
 	mux.Handle("POST /requests/{id}/lease", s.page(s.pageLease))
 	mux.Handle("GET /fleet", s.page(s.pageFleet))
+	mux.Handle("GET /baseline", s.page(s.pageBaseline))
 	s.accountRoutes(mux)
 }
 

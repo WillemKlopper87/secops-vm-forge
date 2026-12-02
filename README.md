@@ -1,7 +1,11 @@
 # SecOps VM Forge
 
 Go control plane for self-service, CIS L1-hardened Linux VMs with mandatory
-CrowdStrike Falcon and SIEM telemetry, verified before handover.
+CrowdStrike Falcon and SIEM telemetry, verified before handover. Images cover
+Ubuntu 24.04, Rocky Linux 9, RHEL 8 and RHEL 9 on AWS, Azure and vSphere: the
+full CIS Level 1 profile plus a reviewed set of Level 2 controls (the additions
+register in `catalog/catalog.yaml`), minus documented exceptions. The portal's
+**Baseline** page explains every control per distro and role.
 Design rationale and feasibility review: [docs/design.md](docs/design.md).
 
 ```
@@ -16,12 +20,13 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 |---|---|
 | `cmd/forge-api` | REST API: catalog, preview, submit, status, approval, quarantine, lease, host callback, weekly compliance reports |
 | `cmd/forge-worker` | Temporal worker (`FORGE_BACKEND=dryrun` runs everything with fakes) |
-| `cmd/forgectl` | CLI: `validate`, `preview`, `apply -wait`, `status`, `approve`, `extend` |
+| `cmd/forgectl` | CLI: `validate`, `preview`, `apply -wait`, `status`, `approve`, `extend`, `ssh`, `login`, `logout`, `whoami` (personal API tokens via `FORGE_TOKEN`, sent only over https or loopback) |
 | `cmd/forge-agent` | Static binary baked into golden images: signed bundle `pull`, `baseline`, `siem-meta`, `callback`, weekly compliance `scan` |
 | `cmd/forge-bundle` | CI tool: `keygen`, `build` (deterministic tar.gz + Ed25519 signature), `verify` |
 | `cmd/forge-scaffold` | Catalog assistant: model drafts a plan, policy checks it, Go renders the role, optional draft PR |
-| `cmd/forge-imagereg` | Image factory CI tool: `tailor` (OpenSCAP tailoring + rule-ID verification), `gate`, `register` |
-| `catalog/` | Approved distros, roles (+ Exceptions Register), compute profiles, modules; image registry seed |
+| `cmd/forge-imagereg` | Image factory tool: `builds`, `tailor` (OpenSCAP tailoring + rule-ID verification), `gate`, `register`, `import` |
+| `catalog/` | Approved distros, roles, image additions and exceptions registers, compute profiles, modules; image registry seed; `baseline.yaml` (plain-language explanation of each hardening control, shown on the portal's Baseline page) |
+| `internal/catalog`, `internal/baseline` | Catalog parsing and checks; baseline status per distro and role, worked out from the registers |
 | `internal/manifest` | `HardenedVMRequest` types, validation, resolution, Falcon tag sanitising |
 | `internal/policy` | Embedded OPA (`rego/decision.rego`): approval tier + deny rules |
 | `internal/workflow` | `ProvisionVM` (approval → commit → apply → callback → gates → handover) and `Lease` |
@@ -29,11 +34,14 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `internal/gates/{falcon,siem,oscap}` | Independent verification gates |
 | `internal/bootstrap` | cloud-init user-data template (pull model, nonce proof) |
 | `internal/callbacktoken` | HMAC, expiring, single-use host callback tokens |
-| `internal/provision`, `internal/gitops`, `internal/artifacts`, `internal/store` | Backends (OpenTofu, Git, file store, in-memory store) |
-| `internal/api` | Service layer (all authorization rules), JSON API, portal (`web/`), OIDC + sessions |
+| `internal/provision`, `internal/gitops`, `internal/artifacts` | Backends (OpenTofu, Git, file store) |
+| `internal/config` | Worker/API configuration, including Temporal mutual TLS (`TEMPORAL_TLS_*`) |
+| `internal/imagereg`, `internal/tailor` | Image registry and OpenSCAP tailoring generation |
+| `internal/rsyslogmeta` | rsyslog template that stamps Forge metadata on forwarded events |
+| `internal/api` | Service layer (all authorization rules), JSON API, portal (`web/`), OIDC or local accounts (admin approval, TOTP, API tokens), sessions |
 | `internal/store` | Memory and Postgres stores (requests, images, audit), embedded migrations |
 | `internal/dryrun` | Fakes for local runs |
-| `internal/integrations/*` | Falcon (OAuth2 REST), Splunk/Elastic, Vault SSH signer, webhook notifier |
+| `internal/integrations/*` | Falcon (OAuth2 REST), Splunk/Elastic, Vault SSH signer (rejects certificates broader or longer-lived than requested), Azure and vCenter power APIs, webhook notifier |
 | `internal/scaffold` | Plan schema, policy, deterministic role renderer, Ollama client, catalog/pin insertion |
 | `internal/bundle` | Build/sign/verify/extract provisioning bundles (shared by CI and forge-agent) |
 | `deploy/worker.example.yaml` | Real-backend worker config (secrets via env only) |
@@ -77,15 +85,35 @@ Covers validation, resolution and tag sanitising, policy tiers, Falcon gate
 forgery/expiry/replay, API authz (self-approval, cross-user reads, unknown
 fields), cloud-init rendering with hostile input, signed-bundle verification and
 tar path traversal, and the workflow's happy path, rejection, callback timeout →
-quarantine → destroy, and duplicate AID → quarantine.
+quarantine → destroy, and duplicate AID → quarantine. Also: local accounts
+(approval, TOTP, lockout, API tokens), weekly compliance reports and their
+VM-generated secret, Temporal TLS configuration, catalog register checks
+(RHEL, additions), Vault certificate scope and lifetime, and the baseline
+page (every register rule must be explained in `catalog/baseline.yaml`).
+
+`make catalog-check` (or `ALL_MODULES=1 scripts/catalog-check.sh`) runs
+Molecule for the catalog modules: all 7 install on Ubuntu 24.04 and Rocky 9
+and a second run changes nothing. docker-ce and vscode-server need systemd, so
+they use the `catalog-systemd` scenario (privileged containers) and a verify
+step (`docker run hello-world`, the inotify limit).
 
 ## Not done yet (by phase)
 
 **Phase 1 (written, not yet run against AWS)**
 - Image factory is in `infra/` (see `infra/README.md`): fill the remaining
-  `REPLACE`s (Falcon sensor, SIEM host, bundle and SSH CA public keys) and run
-  it once per distro. Rocky SCAP content and several rule IDs are
-  flagged VERIFY; the build checks them and fails loudly if wrong.
+  `REPLACE`s (Falcon sensor URLs and SHA-256s for deb, el9 and el8, `siem_host`
+  and `forge_ssh_user_ca_pubkey`; the bundle public key is set) and run it once
+  per distro. Rocky SCAP content, several rule IDs and the RHEL inputs (AMI
+  filters, Azure SKUs, RHSM activation key) are flagged VERIFY; the build checks
+  them and fails loudly if wrong.
+- Four distros (Ubuntu 24.04, Rocky 9, RHEL 8, RHEL 9) × three targets: 12
+  Packer sources. Catalog modules support Ubuntu and Rocky only for now, so
+  RHEL VMs get none.
+- Additions register (ADD-IMG-001…008, curated CIS Level 2) and exceptions
+  register, both compiled into the tailoring files by `forge-imagereg tailor`.
+- AIDE: image database at build, per-host baseline on first boot, daily
+  reports to the SIEM.
+- Weekly OpenSCAP rescans on every VM, reported to the portal and the SIEM.
 
 **Phase 2 (written, not yet run against AWS)**
 - Real backends: Falcon, Splunk/Elastic, Vault SSH CA and webhook adapters
@@ -112,8 +140,12 @@ quarantine → destroy, and duplicate AID → quarantine.
 - Postgres store + image registry + append-only audit table
   (`FORGE_DATABASE_URL`, migrations run at startup). The worker marks requests
   inactive when they end, freeing hostname and quota.
+- Baseline page (`/baseline`): every hardening control explained in plain
+  words per distro and role, with its status (CIS Level 1, Forge addition,
+  Forge platform, exception, planned, not enforced) and a command to check it
+  on a VM. Status comes from the catalog registers.
 - Not done: ad-hoc CIS exceptions can only be requested via the API/CLI, not
-  the portal form; fleet health (periodic Falcon/SIEM liveness) is Phase 4.
+  the portal form.
 
 **Phase 4 (written; not yet run against Azure, vSphere or a real fleet)**
 - Hosting targets: `azure-za-north` (Azure Compute Gallery images, NSG swap for
@@ -149,7 +181,9 @@ quarantine → destroy, and duplicate AID → quarantine.
   `forge-plan.json`; `go test ./infra` fails if a generated role is hand-edited.
 - `make catalog-check`: tests + lint for catalog branches, and Molecule
   installs each changed module on Ubuntu 24.04 and Rocky 9 containers once its
-  checksums are filled.
+  checksums are filled (`catalog-systemd` scenario for modules that need
+  systemd; skipped with a warning on rootless Docker or with
+  `SKIP_SYSTEMD_MOLECULE=1`).
 
 ## Local accounts (`FORGE_AUTH=local`)
 
@@ -249,6 +283,9 @@ FORGE_DEMO_ADDR=127.0.0.1:8099 FORGE_DEV_USER=you@corp.io go test ./internal/api
   (`/etc/forge/ansible-vars.json`); requester free text never reaches it.
 - SSH certificates name one principal, `<user>@<request-id>`, which only that
   VM accepts.
+  Forge checks what Vault returns and refuses a certificate with extra
+  principals or extensions, or valid longer than requested (plus 5 minutes of
+  clock skew), including "forever" certificates from a misconfigured role.
 - Lease extensions cannot reach further ahead than the approved lease;
   security-review VMs are extended by SecOps only.
 - Gates do not trust the host's callback: Falcon and SIEM are queried

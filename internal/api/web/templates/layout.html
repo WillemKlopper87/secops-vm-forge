@@ -11,13 +11,14 @@
 <body>
 <header class="topbar">
   <a class="brand" href="/requests"><span class="shield" aria-hidden="true">◆</span> SecOps VM Forge</a>
-  <span class="badge">CIS L1 · XDR · SIEM</span>
+  <span class="badge">CIS L1+ · XDR · SIEM</span>
   {{if .User.Email}}
   <nav aria-label="Main">
     <a href="/requests">Requests</a>
     <a href="/requests/new">New VM</a>
     <a href="/fleet">Fleet</a>
     <a href="/catalog">Catalog</a>
+    <a href="/baseline">Baseline</a>
     {{if has .User.Roles "admin"}}<a href="/admin/users">Users</a>{{end}}
   </nav>
   <div class="who">

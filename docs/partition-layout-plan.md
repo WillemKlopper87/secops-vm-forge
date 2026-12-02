@@ -8,7 +8,7 @@ size-capped tmpfs it already is (`forge_base`). This is a plan; nothing is built
 ## The constraint
 
 Every image starts from a vendor cloud image with one root partition (ext4 on Ubuntu, XFS on
-Rocky; Azure's RHEL `lvm-gen2` images use LVM but keep everything in one root volume). XFS cannot
+Rocky, RHEL 8 and RHEL 9; Azure's RHEL `lvm-gen2` images use LVM but keep everything in one root volume). XFS cannot
 shrink and ext4 cannot shrink while mounted, so the root disk cannot be split in place.
 
 ## Options
@@ -75,8 +75,8 @@ others, which decision 11 covers.
 ## Order of work
 
 1. Build the `forge_lvm_layout` role and test it in a privileged container with a loop device
-   (Ubuntu 24.04 and Rocky 9), the way the Ubuntu image steps were tested.
-2. AWS pilot images (Ubuntu, Rocky), with the `aws-vm` module change. Build, provision a VM and
+   (Ubuntu 24.04 and Rocky 9, then RHEL 8 and 9), the way the Ubuntu image steps were tested.
+2. AWS pilot images (Ubuntu, Rocky, RHEL 8, RHEL 9), with the `aws-vm` module change. Build, provision a VM and
    run the weekly scan to confirm the new rules pass.
 3. Azure, then vSphere, after the VERIFY items are confirmed.
 4. ADD-IMG-009 goes live with the first image that has the layout.

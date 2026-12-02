@@ -4,7 +4,7 @@ Reviewed: *Technical Proposal — Self-Service Hardened Linux VM Provisioning Pi
 `secops_vm_forge_hardened_linux_provisioning_portal.html` mock (3 tabs: Provision VM, Pipeline & Active VMs,
 Ollama Module Studio).
 
-## 0. Status (26 November 2026)
+## 0. Status (2 December 2026)
 
 All five phases in section 7 are built in this repository and tested end to end in dry-run mode
 (fake cloud, Falcon and SIEM). Nothing has been built against a real cloud account yet: the first
@@ -12,8 +12,11 @@ real golden image is week 1 of the pilot (see the pilot plan).
 
 **Decisions taken** (section 8): pilot on AWS eu-west-1, then Azure and on-prem vSphere (both
 built); Splunk as the SIEM; GitHub for the code, with every pipeline also runnable as a `make`
-target so no paid CI service is needed; Temporal as the workflow engine; Vault SSH CA for access;
-ufw as the single firewall on Ubuntu images.
+target so no paid CI service is needed; Temporal as the workflow engine, with mutual TLS between
+Forge and Temporal; Vault SSH CA for access; ufw as the single firewall on Ubuntu images; RHEL 8 and
+RHEL 9 alongside Ubuntu 24.04 and Rocky 9; a curated set of CIS Level 2 controls on top of Level 1
+(the additions register); Forge's own local accounts until SSO is connected. Decisions 6 to 15 in
+section 8 were taken on 2 December 2026.
 
 **Changed from this design while building** (the sections below are updated to match):
 
@@ -25,12 +28,20 @@ ufw as the single firewall on Ubuntu images.
   the same callback can be retried, a different one is refused (6).
 - Lease extensions are capped at the originally approved lease length; VMs approved through
   security review can only be extended by SecOps (5.7).
-- Sessions last 1 hour and are revoked on logout; only configured email domains can sign in (6).
+- OIDC sessions last 1 hour and are revoked on logout; only configured email domains can sign in.
+  Local-account sessions are stored server-side and last 8 hours with a 30-minute idle timeout (6).
+- Forge checks every certificate Vault signs and refuses one with extra principals or extensions,
+  or valid longer than requested (6).
+- The portal has no htmx: plain server-rendered pages plus one small script (5.8). It also has a
+  Baseline page that explains every hardening control per distro and role.
 
 **Verified so far:** the Go test suite (including attack and race tests), a security review of the
-whole codebase with every finding fixed, Packer validation of all six image sources, Postgres
-migrations against a real database, and the Ubuntu 24.04 image steps run in a container (which
-found and fixed five build bugs). **Not yet verified:** a real VM build, Falcon and Splunk against
+whole codebase with every finding fixed, Packer validation of all twelve image sources (four
+distros × three targets), Postgres migrations against a real database, the Ubuntu 24.04 and Rocky 9
+image steps run in containers (which found and fixed build bugs), Molecule tests of all seven
+catalog modules on Ubuntu 24.04 and Rocky 9 (install, then a second run that changes nothing), and
+a tool scan in December 2026 (govulncheck, go vet, staticcheck, gosec, gitleaks, trivy) whose one
+real finding, Vault certificate lifetime, is fixed. **Not yet verified:** a real VM build, Falcon and Splunk against
 live systems, an external penetration test.
 
 ---
@@ -73,7 +84,7 @@ and Go drives them. Rewriting them in Go would be the one infeasible part of thi
 | osquery inventory & drift | ✅ Yes | `deb_packages`, `rpm_packages`, `python_packages`, `npm_packages`, `processes`, `listening_ports` exist. File hashing (`hash` table) needs explicit paths — scope it to `/usr/local/bin`, `/opt`, home `bin` dirs or it gets expensive. |
 | Bastion SSH certificate handover | ✅ Yes | Needs an SSH CA (Vault SSH secrets engine, Teleport, or step-ca). The mock never collects the user's public key — add that, or issue via OIDC-bound short-lived certs. |
 | Lease / retention tracking | ✅ Yes | Not designed in the proposal beyond a field. Needs a reaper: reminders → extension → shutdown → destroy → Falcon host hide. |
-| Local Ollama module scaffolding | ✅ Yes, lowest value | `qwen2.5-coder:14b` runs fine on a single 16–24 GB GPU. But a deterministic Go template generator covers most new catalog roles; keep Ollama as Phase 4 and optional. |
+| Local Ollama module scaffolding | ✅ Yes, lowest value | `qwen2.5-coder:14b` runs fine on a single 16–24 GB GPU. But a deterministic Go template generator covers most new catalog roles; keep Ollama as Phase 5 and optional. |
 
 ---
 
@@ -135,11 +146,17 @@ flowchart LR
 
 | Binary | Purpose | Key libraries |
 |---|---|---|
-| `forge-api` | Portal (server-rendered), REST API, OIDC login, VM callback endpoint | `net/http` (Go 1.22+ routing), `html/template` + htmx, `coreos/go-oidc`, `jackc/pgx` + `sqlc` |
-| `forge-worker` | Temporal worker: runs provisioning, gates, lease and image workflows | `go.temporal.io/sdk`, `hashicorp/terraform-exec` (pointed at `tofu`), `crowdstrike/gofalcon`, `hashicorp/vault/api` |
-| `forgectl` | CLI — submit a manifest, watch progress, get SSH cert. **This is Phase 2's exit criterion** ("CLI/API deployment from JSON manifest") | `spf13/cobra` |
-| `forge-scaffold` | Phase 4: Ollama-assisted catalog role generator → Git PR | `ollama/ollama/api`, `text/template`, git host API |
-| `forge-imagereg` | Packer post-processor hook: registers built images + OpenSCAP score + SBOM | small CLI called from CI |
+| `forge-api` | Portal (server-rendered), REST API, OIDC or local accounts, VM callback and compliance-report endpoints | `net/http` (Go 1.22+ routing), `html/template`, `coreos/go-oidc`, `jackc/pgx`, embedded OPA |
+| `forge-worker` | Temporal worker: runs provisioning, gates, lease and fleet-health workflows | `go.temporal.io/sdk`; `tofu` run as a subprocess; Falcon, Splunk/Elastic, Vault, Azure and vCenter called over plain REST (`internal/integrations`) |
+| `forgectl` | CLI — submit a manifest, watch progress, get SSH cert. **This is Phase 2's exit criterion** ("CLI/API deployment from JSON manifest") | standard library `flag` |
+| `forge-agent` | On the VM: signed bundle pull, AIDE baseline, SIEM metadata, callback, weekly compliance scan | standard library, static binary |
+| `forge-bundle` | Build, sign (Ed25519) and verify the provisioning bundle | standard library |
+| `forge-scaffold` | Phase 5: Ollama fills a JSON plan, policy checks it, Go renders the role → draft PR | Ollama REST API, `text/template` |
+| `forge-imagereg` | Image factory: build list, OpenSCAP tailoring, scan gate, image registration, import | small CLI run by `make image` |
+
+The plan named `cobra`, `gofalcon`, `terraform-exec`, `vault/api`, `sqlc` and htmx; the build uses
+the standard library and small REST clients instead, which keeps the dependency list (and
+`govulncheck` surface) short.
 
 Why **Temporal**: provisioning takes 10–30 min, approvals can wait days, gates poll with timeouts,
 leases run for months. Temporal gives durable, resumable, retry-aware workflows with a first-class Go
@@ -149,41 +166,27 @@ cost of hand-rolling state machines.
 
 ### 4.2 Repository layout
 
+The repository's `README.md` has the full, current table. In short:
+
 ```
 forge/
-├── cmd/
-│   ├── forge-api/        main.go
-│   ├── forge-worker/     main.go
-│   ├── forgectl/         main.go
-│   ├── forge-scaffold/   main.go
-│   └── forge-imagereg/   main.go
+├── cmd/          forge-api, forge-worker, forgectl, forge-agent, forge-bundle,
+│                 forge-scaffold, forge-imagereg
 ├── internal/
-│   ├── manifest/         # HardenedVMRequest types, validation, JSON Schema
-│   ├── catalog/          # distros, roles, modules, compute profiles (loaded from Git)
-│   ├── imagereg/         # distro × target → image ref lookups
-│   ├── policy/           # embedded OPA; rego in policy/rego/*.rego
-│   ├── gitops/           # commit request YAML / open approval PR
-│   ├── workflow/         # Temporal workflows (pure orchestration)
-│   ├── activities/       # side effects: tofu, falcon, siem, vault, notify
-│   ├── provision/        # tofu runner, per-target var mapping, state keying
-│   ├── bootstrap/        # cloud-init user-data rendering
-│   ├── gates/
-│   │   ├── falcon/       # gofalcon wrapper
-│   │   ├── siem/         # Searcher interface + splunk/, sentinel/, elastic/
-│   │   └── oscap/        # parse ARF/XCCDF results, apply role tailoring
-│   ├── access/           # SSH cert issuance (Vault SSH engine)
-│   ├── lease/            # lease reaper workflow
-│   ├── fleet/            # fleet read model for the portal
-│   ├── auth/             # OIDC, RBAC (requester / approver / secops / admin)
-│   ├── store/            # sqlc-generated queries, migrations
-│   └── web/              # templates, embedded static assets (go:embed)
-├── deploy/               # Helm chart or systemd units for api/worker
-├── infra/
-│   ├── packer/           # per-distro templates (HCL) — not Go
-│   ├── ansible/          # base CIS role, overlays, catalog_* roles — not Go
-│   ├── tofu/             # modules/aws-vm, azure-vm, vsphere-vm — not Go
-│   └── oscap/            # tailoring files per role
-└── catalog/              # catalog.yaml, roles.yaml, exceptions-register.yaml
+│   ├── manifest/, catalog/, baseline/   request types; catalog and registers; baseline explanations
+│   ├── policy/                          embedded OPA (rego/decision.rego)
+│   ├── workflow/, activities/           Temporal workflows (pure orchestration) and side effects
+│   ├── provision/, gitops/, bootstrap/  tofu runner, request commits, cloud-init user-data
+│   ├── gates/{falcon,siem,oscap}        independent verification gates
+│   ├── integrations/                    Falcon, Splunk/Elastic, Vault SSH, Azure, vCenter, webhook
+│   ├── api/                             service layer, JSON API, portal (web/), OIDC and local accounts
+│   ├── store/                           memory and Postgres stores, embedded migrations
+│   ├── imagereg/, tailor/               image registry, OpenSCAP tailoring
+│   └── bundle/, scaffold/, config/, …   bundle signing, catalog scaffolder, configuration
+├── catalog/      catalog.yaml (registers included), images.yaml, baseline.yaml
+├── infra/        packer/, ansible/ (image roles + provision bundle), tofu/, oscap/ (generated)
+├── deploy/       control-plane kit, systemd timer, Splunk guide
+└── scripts/, Makefile   every pipeline as a make target
 ```
 
 ---
@@ -457,28 +460,38 @@ passing image at request time and pins it into the resolved manifest.
 portal → at expiry: stop → 7-day grace → `tofu destroy` → hide host in Falcon → close record.
 An extension never sets the expiry further ahead than the originally approved lease length, so an
 owner can keep renewing a VM they use but cannot stack extensions into a lease nobody approved.
-VMs approved through security review (ad-hoc CIS exceptions) can only be extended by SecOps. Also a nightly `FleetHealth` workflow pulls Falcon `last_seen` and SIEM last-event time per
-host to populate the fleet table with *real* posture (replacing the mock's static values) and raises
-an alert when either is stale.
+VMs approved through security review (ad-hoc CIS exceptions) can only be extended by SecOps. An
+hourly `FleetHealth` Temporal cron pulls Falcon `last_seen` and SIEM last-event time per host to
+populate the fleet table with *real* posture (replacing the mock's static values) and notifies
+SecOps when either goes stale.
+
+Each VM also reruns the tailored OpenSCAP scan weekly (`forge-compliance-scan` timer) and reports
+the result to the portal, authenticated by a secret the VM generated at handover, and to the SIEM.
+The fleet and detail pages show the latest result, so drift from the baseline is visible.
 
 ### 5.8 Portal
 
-- Server-rendered `html/template` + **htmx**, assets built once and embedded via `go:embed`. Keeps the
-  whole stack Go, no SPA build chain, strict CSP possible.
-- Keep the mock's best idea: **live manifest preview** — an htmx `hx-post="/requests/preview"` returns
-  the resolved YAML from the server (so the preview shows what will really run, including the real
-  image ID and policy decision).
+- Server-rendered `html/template` with one small script (`forge.js`), embedded via `go:embed`. Keeps
+  the whole stack Go, no SPA build chain, and a strict CSP with no inline script or style.
+- Keep the mock's best idea: **live manifest preview** — the form posts to `/requests/preview`, which
+  returns the resolved YAML from the server (so the preview shows what will really run, including
+  the real image ID and policy decision).
+- **Baseline page** (`/baseline`): each hardening control in plain words per distro and role, what it
+  is, why it matters, how Forge applies it and a command to check it, with its status worked out
+  from the additions and exceptions registers. Doubles as onboarding material.
 - Pipeline tab: stages read from the workflow's recorded stage table; live updates via SSE.
 - Ollama tab: restricted to `catalog-maintainer` role; it only ever opens a Git PR.
 
-### 5.9 Ollama scaffolder (Phase 4)
+### 5.9 Ollama scaffolder (Phase 5)
 
-`forge-scaffold` does: (1) render a deterministic skeleton role from a Go template
-(`tasks/main.yml`, `defaults`, `meta`, `molecule/`), (2) ask Ollama only to fill the install tasks
-with a constrained prompt + JSON-format response, (3) run `yamllint`, `ansible-lint --profile production`,
-plus **custom rules** (no `shell`/`command` with `curl|bash`, every `get_url` has `checksum`,
-no changes touching falcon/auditd/forwarder paths — OPA/conftest), (4) run Molecule against each
-supported distro image, (5) open a PR. Nothing reaches the catalog without human review.
+`forge-scaffold` does: (1) ask Ollama to fill a small JSON *plan* (packages, downloads, links, a
+verify command) with structured output — the model never writes Ansible; (2) check the plan against
+policy (no plain http, no protected paths such as Falcon, audit, SSH, sudo or logging, no shells as
+verify commands, plain package names only); (3) render the role from a fixed, builtin-only Go
+template with every checksum left as `REPLACE` for a human to fill from the publisher; (4) optionally
+open a *draft* PR with a reviewer checklist. `make catalog-check` then runs `yamllint`,
+`ansible-lint --profile production` and Molecule on Ubuntu 24.04 and Rocky 9. Nothing reaches the
+catalog without human review.
 
 ---
 
@@ -488,19 +501,24 @@ The portal can create VMs in production networks and issue SSH certs — it is a
 
 - Worker credentials: cloud roles scoped to tagged resources in designated subnets only; Falcon API
   client with `Hosts: read` + `Host Group` scopes only; SIEM search account read-only on one index.
-- Secrets from Vault (or cloud secret manager), not env files.
+- Secrets: the control-plane kit keeps them in a root-only `/etc/forge/secrets.env` generated by
+  `gen-secrets.sh`; move them to Vault or a cloud secret manager when one is available.
 - Callback tokens: HMAC-signed, bound to the request ID, 2 h expiry, minted inside an activity so
   they never enter workflow history. The first callback is recorded by the digest of its body: the
   same callback can be retried after an error on our side, any other is refused, so the evidence the
   gates read cannot be swapped.
 - SSH certificates: 8 hours, owner only, one principal `<user>@<request-id>` that only that VM's
   principals file lists, so a certificate (or two users whose emails map to the same username)
-  cannot reach another VM.
-- Portal sessions: 1 hour, revoked on logout; sign-in limited to configured email domains, because
-  identities are keyed on email. Dev mode refuses cross-site requests and non-loopback hosts.
+  cannot reach another VM. Forge refuses any certificate Vault returns with extra principals or
+  extensions, or valid longer than requested (plus 5 minutes of clock skew).
+- Portal sessions: OIDC 1 hour, revoked on logout; local accounts 8 hours with a 30-minute idle
+  timeout, stored server-side; sign-in limited to configured email domains, because identities are
+  keyed on email. Local accounts need administrator approval, and approvers, SecOps and
+  administrators need TOTP. Dev mode refuses cross-site requests and non-loopback hosts.
 - Every state change is an append-only audit event (Postgres + forwarded to the SIEM).
 - RBAC: `requester`, `approver` (per team), `secops`, `catalog-maintainer`, `admin`. Approver can't approve own request.
-- Supply chain: Go modules pinned and scanned (`govulncheck` in CI); Ansible bundle signed; images registered only by CI identity.
+- Supply chain: Go modules pinned and scanned (`govulncheck` in `make check`); Ansible bundle signed; images registered only by the build identity.
+- Forge and Temporal talk over mutual TLS (`TEMPORAL_TLS_*`), so nothing else on the network can signal workflows.
 
 ---
 
@@ -542,8 +560,8 @@ Security decisions taken on 2 December 2026:
     enforces this for password sudo, so nothing is added. It does not apply to the VM owner, who
     signs in with an SSH certificate, has no password and therefore has `NOPASSWD` sudo; their
     sudo use is audited instead (ADD-IMG-006) and forwarded to the SIEM.
-11. **Partition layout** — *separate LVM volumes* for `/tmp`, `/var`, `/var/log`, `/var/log/audit`
-    and `/home`, so logs cannot fill the root disk and CIS mount options apply per volume.
+11. **Partition layout** — *separate LVM volumes* for `/var`, `/var/tmp`, `/var/log`, `/var/log/audit`
+    and `/home` (`/tmp` stays the size-capped tmpfs it already is), so logs cannot fill the root disk and CIS mount options apply per volume.
     Plan: [partition-layout-plan.md](partition-layout-plan.md) (a second LVM disk in each image).
 12. **fapolicyd** — *off*. Pilot it later in audit mode on the server role only; on developer VMs it
     blocks compilers and toolchains.
