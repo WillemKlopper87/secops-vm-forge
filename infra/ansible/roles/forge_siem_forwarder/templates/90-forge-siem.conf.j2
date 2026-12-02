@@ -35,13 +35,24 @@ ruleset(name="forge_siem") {
   )
 }
 
-# What leaves the host: authentication and privilege use, audit events
-# (local6, from audisp-syslog), osquery inventory (local3), kernel, Forge
-# verification nonces, and anything warning or worse.
+# What leaves the host: authentication and privilege use (sudo logs through
+# syslog with the same fields as /var/log/sudo.log), audit events (local6,
+# from audisp-syslog; only the keys in siem_audit_keys when it is set), osquery
+# inventory (local3), AIDE reports (local5, report_url set by forge_aide), kernel,
+# Forge verification nonces, and anything warning or worse.
 if (
      $syslogfacility-text == "auth"
   or $syslogfacility-text == "authpriv"
+{% if siem_audit_keys | length > 0 %}
+  or ($syslogfacility-text == "local6" and (
+{% for k in siem_audit_keys %}
+       $msg contains 'key="{{ k }}'{{ ' or' if not loop.last else '' }}
+{% endfor %}
+     ))
+{% else %}
   or $syslogfacility-text == "local6"
+{% endif %}
+  or $syslogfacility-text == "local5"
   or $syslogfacility-text == "local3"
   or $syslogfacility-text == "kern"
   or $programname == "forge-verify"

@@ -1,0 +1,16 @@
+# Managed by Forge: one AIDE check against the image baseline, then this
+# host's own baseline. Runs once, after cloud-init has configured the host.
+[Unit]
+Description=Forge AIDE first-boot baseline
+After=cloud-final.service rsyslog.service
+Wants=rsyslog.service
+ConditionPathExists=!/var/lib/forge/aide-firstboot.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/forge-aide-firstboot
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

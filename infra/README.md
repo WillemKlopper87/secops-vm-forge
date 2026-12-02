@@ -128,7 +128,8 @@ Packer template.
 | `ansible/roles/forge_firewall` | ufw (Ubuntu, unused nftables package removed) / firewalld (Rocky) default-deny, SSH from allowed CIDRs only |
 | `ansible/roles/forge_ssg` | Pinned SCAP content, tailoring files, remediation generation |
 | `ansible/roles/forge_auditd` | Tamper-detection audit rules; audit → syslog (local6) |
-| `ansible/roles/forge_siem_forwarder` | rsyslog → SIEM, TLS x509/name, disk-assisted queue, JSON with Forge metadata |
+| `ansible/roles/forge_siem_forwarder` | rsyslog → SIEM, TLS x509/name, disk-assisted queue, JSON with Forge metadata; optional audit-key filter (`siem_audit_keys`) |
+| `ansible/roles/forge_aide` | AIDE reports to syslog local5 (→ SIEM); image database rebuilt last at seal, its SHA-256 kept in the image and build evidence; first boot checks once against it, then adopts the host's own baseline |
 | `ansible/roles/forge_falcon` | Pinned sensor, CID, enabled-but-stopped (golden-image mode) |
 | `ansible/roles/forge_osquery` | Pinned osquery; packages, runtimes, binaries + hashes, ports, users |
 | `ansible/roles/forge_agent` | `forge-agent` binary, bundle public key, image metadata |

@@ -1,0 +1,43 @@
+---
+# Called by forge_seal after everything else has changed the filesystem, so
+# the image ships a database that matches the image. Its SHA-256 is kept in the
+# image and in the build evidence; the first boot reports against it once.
+
+- name: Build the image AIDE database
+  ansible.builtin.command: aide --config {{ forge_aide.conf }} --init
+  changed_when: true
+
+- name: Install it as the active database
+  ansible.builtin.command: mv -f {{ forge_aide.db_new }} {{ forge_aide.db }}
+  changed_when: true
+
+- name: Hash the image database
+  ansible.builtin.stat:
+    path: "{{ forge_aide.db }}"
+    checksum_algorithm: sha256
+  register: forge_aide_db
+
+- name: Record the image database hash
+  ansible.builtin.copy:
+    content: "{{ forge_aide_db.stat.checksum }}\n"
+    dest: /usr/share/forge/aide-image-db.sha256
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Keep the hash with the build evidence
+  ansible.builtin.fetch:
+    src: /usr/share/forge/aide-image-db.sha256
+    dest: "{{ forge_build_dir }}/aide-image-db.sha256"
+    flat: true
+
+- name: Clear the first-boot marker
+  ansible.builtin.file:
+    path: /var/lib/forge/aide-firstboot.done
+    state: absent
+
+- name: Enable the first-boot baseline unit
+  ansible.builtin.systemd_service:
+    name: forge-aide-firstboot.service
+    enabled: true
+    daemon_reload: true

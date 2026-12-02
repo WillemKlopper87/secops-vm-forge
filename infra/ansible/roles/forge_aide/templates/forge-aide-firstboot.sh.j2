@@ -1,0 +1,26 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# First boot: compare the host with the image's AIDE baseline once (it shows
+# what cloud-init and provisioning changed since the image was sealed), then
+# adopt this host's own baseline so daily checks report only new drift.
+# AIDE reports to syslog local5, which rsyslog forwards to the SIEM.
+set -u
+CONF={{ forge_aide.conf }}
+DB={{ forge_aide.db }}
+NEW={{ forge_aide.db_new }}
+log() { logger -t forge-aide -p "local5.$1" "$2"; }
+
+image_sha=$(cat /usr/share/forge/aide-image-db.sha256 2>/dev/null || echo unknown)
+aide --config "$CONF" --check >/dev/null 2>&1
+rc=$?
+# AIDE exit codes: 0 no change; 1-7 = added(1) | removed(2) | changed(4); 14+ error.
+log notice "first-boot check against image baseline sha256=$image_sha exit=$rc"
+
+if aide --config "$CONF" --init >/dev/null 2>&1 && mv -f "$NEW" "$DB"; then
+  host_sha=$(sha256sum "$DB" | cut -d' ' -f1)
+  log notice "host AIDE baseline initialised sha256=$host_sha"
+  touch /var/lib/forge/aide-firstboot.done
+else
+  log err "host AIDE baseline initialisation failed"
+  exit 1
+fi

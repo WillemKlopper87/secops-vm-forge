@@ -10,7 +10,9 @@
     that:
       - siem_host != 'REPLACE'
       - siem_ca_pem is search('BEGIN CERTIFICATE')
-    fail_msg: Set siem_host in group_vars and SIEM_CA_PEM in the CI environment
+      - siem_audit_keys is sequence and siem_audit_keys is not string
+      - siem_audit_keys | select('match', '^[A-Za-z0-9_-]+$') | list | length == siem_audit_keys | length
+    fail_msg: Set siem_host in group_vars and SIEM_CA_PEM in the CI environment; siem_audit_keys must be a list of plain key names
 
 - name: Install rsyslog with TLS support
   ansible.builtin.package:

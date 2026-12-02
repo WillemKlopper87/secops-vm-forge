@@ -1,0 +1,53 @@
+---
+# AIDE reporting and first-boot baseline. CIS Level 1 installs AIDE, builds a
+# database and schedules a daily check; this role sends every AIDE report to
+# syslog (local5, forwarded to the SIEM) and installs the first-boot unit.
+# The image's database is rebuilt last, at seal (tasks/seal.yml).
+
+- name: Install AIDE
+  ansible.builtin.package:
+    name: aide
+    state: present
+
+# Reports also go to syslog so the SIEM sees every check without tailing a
+# file that AIDE rewrites on each run.
+- name: Report to syslog (Debian family, conf.d drop-in)
+  when: forge_distro_cfg.family == 'debian'
+  ansible.builtin.copy:
+    dest: /etc/aide/aide.conf.d/99_forge_report
+    content: |
+      # Managed by Forge: keep the stdout report and add syslog (local5 -> SIEM).
+      report_url=stdout
+      report_url=syslog:LOG_LOCAL5
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Report to syslog (RHEL family)
+  when: forge_distro_cfg.family == 'rhel'
+  ansible.builtin.lineinfile:
+    path: "{{ forge_aide.conf }}"
+    line: report_url=syslog:LOG_LOCAL5
+    insertafter: '^report_url='
+    firstmatch: false
+
+- name: Check the AIDE configuration
+  ansible.builtin.command: aide --config {{ forge_aide.conf }} --config-check
+  changed_when: false
+
+- name: Install first-boot baseline script
+  ansible.builtin.template:
+    src: forge-aide-firstboot.sh.j2
+    dest: /usr/local/sbin/forge-aide-firstboot
+    owner: root
+    group: root
+    mode: "0750"
+
+# Enabled at seal, not here: a reboot during the build must not run it.
+- name: Install first-boot baseline unit
+  ansible.builtin.copy:
+    src: forge-aide-firstboot.service
+    dest: /etc/systemd/system/forge-aide-firstboot.service
+    owner: root
+    group: root
+    mode: "0644"

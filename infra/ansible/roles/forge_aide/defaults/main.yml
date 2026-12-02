@@ -1,0 +1,11 @@
+---
+forge_aide_cfg:
+  debian:
+    conf: /etc/aide/aide.conf
+    db: /var/lib/aide/aide.db
+    db_new: /var/lib/aide/aide.db.new
+  rhel:
+    conf: /etc/aide.conf
+    db: /var/lib/aide/aide.db.gz
+    db_new: /var/lib/aide/aide.db.new.gz
+forge_aide: "{{ forge_aide_cfg[forge_distro_cfg.family] }}"

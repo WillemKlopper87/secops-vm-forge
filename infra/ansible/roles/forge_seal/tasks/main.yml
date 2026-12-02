@@ -144,6 +144,12 @@
     group: "{{ forge_build_user }}"
     mode: "0600"
 
+# After every other change, so the shipped AIDE database matches the image.
+- name: Build the image AIDE baseline
+  ansible.builtin.include_role:
+    name: forge_aide
+    tasks_from: seal
+
 - name: Flush filesystem buffers
   ansible.builtin.command: sync
   changed_when: false
