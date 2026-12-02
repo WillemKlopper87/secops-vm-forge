@@ -263,7 +263,7 @@ func TestPostgresContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if _, err := p.Pool.Exec(ctx, `DROP TABLE IF EXISTS catalog_requests, host_compliance, host_health, audit_events, images, requests, schema_migrations`); err != nil {
+	if _, err := p.Pool.Exec(ctx, `DROP TABLE IF EXISTS api_tokens, user_sessions, users, catalog_requests, host_compliance, host_health, audit_events, images, requests, schema_migrations`); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Migrate(ctx); err != nil {
@@ -273,6 +273,7 @@ func TestPostgresContract(t *testing.T) {
 		t.Fatalf("second migrate must be a no-op: %v", err)
 	}
 	contract(t, p, "pg")
+	userContract(t, p)
 
 	img := imagereg.Image{Distro: "rocky-9", Target: "aws-eu-west-1", Ref: "ami-1", Version: "1", BuiltAt: time.Now().Add(-time.Hour), OSCAPScore: 99.1}
 	if err := p.RegisterImage(ctx, img); err != nil {

@@ -110,3 +110,13 @@ form.inline { display: inline; }
   .stepper { grid-template-columns: repeat(4, 1fr); }
   .sticky { position: static; }
 }
+
+/* sign-in, account and user admin */
+.auth { margin: 24px auto 0; width: 100%; }
+.notice { border: 1px solid var(--ok); color: var(--ok); border-radius: var(--radius); padding: 10px 14px; background: var(--panel); }
+.secret { font-size: 18px; letter-spacing: .08em; padding: 10px 12px; background: var(--code); border-radius: 8px; margin: 0; }
+.wrap { word-break: break-all; white-space: normal; }
+.token { font-size: 14px; padding: 10px 12px; background: var(--code); border-radius: 8px; word-break: break-all; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.checks label { display: flex; gap: 6px; align-items: center; font-weight: 500; margin: 0; }
+.checks input { width: auto; }

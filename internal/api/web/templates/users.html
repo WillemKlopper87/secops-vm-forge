@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$v := .Data}}
+<section class="card">
+  <h1>Users</h1>
+  <p class="muted">Check every registration with the person or their manager before approving: Forge does not verify email addresses.</p>
+  <table>
+    <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th>Teams</th><th>2-step</th><th>Last sign-in</th></tr></thead>
+    <tbody>
+    {{range $v.Users}}
+      <tr {{if eq .Status "disabled"}}class="inactive"{{end}}>
+        <td><a href="/admin/users/{{.Email}}">{{.Name}}</a></td>
+        <td>{{.Email}}</td>
+        <td><span class="state {{if eq .Status "pending"}}state-open{{else if eq .Status "active"}}state-ready{{else}}state-rejected{{end}}">{{.Status}}</span>
+            {{if $v.Now.Before .LockedUntil}}<span class="badge warn">locked</span>{{end}}</td>
+        <td>{{join .Roles ", "}}</td>
+        <td>{{join .Teams ", "}}</td>
+        <td>{{if .TOTPEnabled}}on{{else}}—{{end}}</td>
+        <td>{{ts .LastLoginAt}}</td>
+      </tr>
+    {{else}}
+      <tr><td colspan="7" class="muted">No users.</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

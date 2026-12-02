@@ -38,7 +38,7 @@ var pages = func() map[string]*template.Template {
 		"has":  slices.Contains[[]string],
 	}
 	out := map[string]*template.Template{}
-	for _, name := range []string{"requests", "new", "detail", "fleet", "catalog", "error"} {
+	for _, name := range []string{"requests", "new", "detail", "fleet", "catalog", "error", "login", "register", "mfa", "account", "users", "user"} {
 		out[name] = template.Must(template.New("layout.html").Funcs(funcs).
 			ParseFS(templateFS, "web/templates/layout.html", "web/templates/"+name+".html"))
 	}
@@ -49,13 +49,14 @@ type pageData struct {
 	Title string
 	User  Identity
 	CSRF  string
+	Local bool // local accounts: show account links
 	Data  any
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, id Identity, code int, page, title string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
-	if err := pages[page].Execute(w, pageData{Title: title, User: id, CSRF: s.Auth.CSRFToken(r), Data: data}); err != nil {
+	if err := pages[page].Execute(w, pageData{Title: title, User: id, CSRF: s.Auth.CSRFToken(r), Local: s.local() != nil, Data: data}); err != nil {
 		s.Log.Error("render", "page", page, "err", err)
 	}
 }
@@ -108,6 +109,7 @@ func (s *Server) portalRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /requests/{id}/quarantine", s.page(s.pageQuarantine))
 	mux.Handle("POST /requests/{id}/lease", s.page(s.pageLease))
 	mux.Handle("GET /fleet", s.page(s.pageFleet))
+	s.accountRoutes(mux)
 }
 
 // ---- list ---------------------------------------------------------------------

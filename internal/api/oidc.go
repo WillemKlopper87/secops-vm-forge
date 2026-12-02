@@ -189,8 +189,11 @@ func (a *OIDCAuth) Identify(r *http.Request) (Identity, error) {
 	return id, a.cfg.Groups.Apply(&id, s.Groups)
 }
 
-func (a *OIDCAuth) csrfFor(sid string) string {
-	m := hmac.New(sha256.New, a.cfg.SessionKey)
+func (a *OIDCAuth) csrfFor(sid string) string { return csrfMAC(a.cfg.SessionKey, sid) }
+
+// csrfMAC derives a session's CSRF token: HMAC-SHA256(key, "csrf|"+sid).
+func csrfMAC(key []byte, sid string) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte("csrf|" + sid))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }

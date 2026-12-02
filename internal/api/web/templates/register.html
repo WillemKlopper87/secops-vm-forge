@@ -1,0 +1,21 @@
+{{define "content"}}
+{{$v := .Data}}
+<section class="card narrow auth">
+  <h1>Register</h1>
+  <p class="muted">Use your work email ({{join $v.Domains ", "}}). An administrator checks every registration before the account works.</p>
+  {{if $v.Error}}<div class="alert" role="alert">{{$v.Error}}</div>{{end}}
+  <form method="post" action="/auth/register">
+    <label for="name">Full name</label>
+    <input id="name" name="name" value="{{$v.Name}}" autocomplete="name" maxlength="100" required autofocus>
+    <label for="email">Work email</label>
+    <input id="email" name="email" type="email" value="{{$v.Email}}" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required aria-describedby="pw-hint">
+    <p id="pw-hint" class="hint">At least 12 characters. A passphrase of several words works well; a password manager works best.</p>
+    <label for="password2">Repeat password</label>
+    <input id="password2" name="password2" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+    <button class="button primary wide">Register</button>
+  </form>
+  <p class="hint">Already registered? <a href="/auth/login">Sign in</a>.</p>
+</section>
+{{end}}

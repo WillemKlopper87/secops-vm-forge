@@ -1,0 +1,72 @@
+{{define "content"}}
+{{$v := .Data}}
+<section class="card">
+  <h1>Your account</h1>
+  {{if $v.Notice}}<div class="notice" role="status">{{$v.Notice}}</div>{{end}}
+  {{if $v.Error}}<div class="alert" role="alert">{{$v.Error}}</div>{{end}}
+  <dl class="gate">
+    <dt>Name</dt><dd>{{$v.User.Name}}</dd>
+    <dt>Email</dt><dd>{{$v.User.Email}}</dd>
+    <dt>Roles</dt><dd>{{join $v.User.Roles ", "}}</dd>
+    <dt>Teams</dt><dd>{{join $v.User.Teams ", "}}{{if $v.User.ApproverFor}} · approves for {{join $v.User.ApproverFor ", "}}{{end}}</dd>
+    <dt>Two-step sign-in</dt><dd>{{if $v.User.TOTPEnabled}}<span class="badge ok">on</span>{{else if $v.MFA}}<span class="badge warn">required at next sign-in</span>{{else}}not required for your roles{{end}}</dd>
+    <dt>Password changed</dt><dd>{{ts $v.User.PasswordChangedAt}}</dd>
+    <dt>Last sign-in</dt><dd>{{ts $v.User.LastLoginAt}}</dd>
+  </dl>
+  <p class="hint">An administrator changes roles and teams.</p>
+</section>
+
+{{if eq $v.User.Source "local"}}
+<section class="card narrow">
+  <h2>Change password</h2>
+  <form method="post" action="/account/password">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="current">Current password</label>
+    <input id="current" name="current" type="password" autocomplete="current-password" required>
+    <label for="password">New password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+    <label for="password2">Repeat new password</label>
+    <input id="password2" name="password2" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+    <p class="hint">Signs you out on every other browser.</p>
+    <button class="button primary">Change password</button>
+  </form>
+</section>
+{{end}}
+
+<section class="card">
+  <h2>API tokens</h2>
+  <p class="muted">For <code>forgectl</code> and integrations: set <code>FORGE_TOKEN</code>. A token acts as you, with your roles, until it expires or you revoke it.</p>
+  {{if $v.NewToken}}
+  <div class="notice" role="status">
+    <p><strong>Copy this token now. Forge does not show it again.</strong></p>
+    <p class="token mono">{{$v.NewToken}}</p>
+  </div>
+  {{end}}
+  {{if $v.Tokens}}
+  <table>
+    <thead><tr><th>Name</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+    <tbody>
+    {{range $v.Tokens}}
+      {{$dead := or (not .RevokedAt.IsZero) ($v.Now.After .ExpiresAt)}}
+      <tr {{if $dead}}class="inactive"{{end}}>
+        <td>{{.Name}}</td><td>{{ts .CreatedAt}}</td><td>{{ts .ExpiresAt}}</td><td>{{ts .LastUsedAt}}</td>
+        <td>{{if not .RevokedAt.IsZero}}revoked{{else if $v.Now.After .ExpiresAt}}expired{{else}}
+          <form method="post" action="/account/tokens/{{.ID}}/revoke" class="inline">
+            <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+            <button class="link">Revoke</button>
+          </form>{{end}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  <form method="post" action="/account/tokens" class="inline-form" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="tname">Name</label>
+    <input id="tname" name="name" maxlength="60" placeholder="laptop forgectl" required>
+    <label for="days">Lifetime</label>
+    <select id="days" name="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select>
+    <button class="button">Create token</button>
+  </form>
+</section>
+{{end}}

@@ -151,6 +151,54 @@ quarantine → destroy, and duplicate AID → quarantine.
   installs each changed module on Ubuntu 24.04 and Rocky 9 containers once its
   checksums are filled.
 
+## Local accounts (`FORGE_AUTH=local`)
+
+Until single sign-on is connected, Forge can run its own accounts. It needs
+Postgres (`FORGE_DATABASE_URL`), `FORGE_SESSION_KEY` and `FORGE_EMAIL_DOMAINS`
+(who may register, e.g. `corp.io`).
+
+```sh
+# first administrator (password on stdin, kept out of shell history)
+FORGE_DATABASE_URL=... forge-api create-admin -email you@corp.io -name "Your Name" < pw.txt
+```
+
+- **Register, then approval.** People register at `/auth/register` with a work
+  address. The account stays *pending* until an administrator approves it on
+  `/admin/users` and gives it roles (`requester`, `approver`, `secops`,
+  `catalog-maintainer`, `admin`) and teams. Forge does not verify email
+  addresses, so check every registration with the person or their manager
+  before approving.
+- **Two-step sign-in** (TOTP, any authenticator app) is required for
+  `approver`, `secops` and `admin`; the user sets it up at their next sign-in
+  after getting the role. A code works once. Administrators can reset it.
+- **Passwords**: at least 12 characters, argon2id hashed. Five wrong
+  passwords or codes lock the account for 15 minutes (an administrator can
+  unlock it); attempts are counted before the check, so parallel guesses
+  cannot get past the limit, and changing the password uses the same limit.
+  Wrong email, wrong password and locked accounts all get the same answer.
+- **Sessions** live on the server (only a hash is stored): 8 hours at most
+  (`FORGE_SESSION_TTL`), ended after 30 idle minutes (`FORGE_IDLE_TIMEOUT`),
+  and every account change by an administrator, a password change or
+  disabling signs the user out at once.
+- **API tokens** for `forgectl` and integrations: create one on `/account`
+  (7 to 90 days, at most 10 active, shown once) and set `FORGE_TOKEN`. A token
+  acts with the user's current roles. Changing the password, being disabled
+  or having two-step sign-in reset revokes all of the user's tokens; tokens
+  cannot reach account or user pages.
+- Every registration, approval, role change, sign-in, lockout, MFA
+  enrolment and token change is in the audit log.
+- Rotating `FORGE_SESSION_KEY` signs everyone out and makes all two-step
+  enrolments invalid (the TOTP secrets are sealed with a key derived from it):
+  reset them on `/admin/users` afterwards.
+
+**Plan for SSO.** Accounts live in the `users` table keyed by email, with a
+`source` column (`local` today, `oidc` later). When the IdP is connected, an
+OIDC sign-in will match or create the user row (`source=oidc`, no password),
+start the same server-side session and keep the same approval, disable and
+token rules; roles can come from IdP groups or stay managed in Forge.
+Existing local users keep their email, so requests and the audit trail carry
+over. The current OIDC mode (`FORGE_AUTH=oidc`, below) keeps working as is.
+
 ## Identity provider setup (Phase 3)
 
 Create two OIDC clients: a confidential **web** client (redirect URI

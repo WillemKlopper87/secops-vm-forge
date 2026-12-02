@@ -75,7 +75,8 @@ imageExceptions:
 # on top of the Level 1 profile, from Security's "CIS Level 1 + Curated
 # Level 2" baseline. Same governance as exceptions; `forge-imagereg tailor
 # -datastream ...` fails the build if a rule or variable is missing from the
-# distro's content. Rules the proposal listed that are already in CIS Level 1
+# distro's content. All eight approved by the security architecture lead on
+# 2 December 2026 (design.md section 8). Rules the proposal listed that are already in CIS Level 1
 # (sudo re-authentication and log file, core dumps, AIDE) are not repeated.
 imageAdditions:
   - id: ADD-IMG-001
@@ -86,26 +87,26 @@ imageAdditions:
       - xccdf_org.ssgproject.content_rule_kernel_module_sctp_disabled
       - xccdf_org.ssgproject.content_rule_kernel_module_rds_disabled
       - xccdf_org.ssgproject.content_rule_kernel_module_tipc_disabled
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-002
     description: Restrict kernel log access (kernel.dmesg_restrict=1)
     threat: Kernel address and driver details leaked through dmesg to help exploit development.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_dmesg_restrict]
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-003
     description: Hide kernel pointers from all users (kernel.kptr_restrict=2)
     threat: Kernel address leaks that defeat KASLR in local privilege escalation.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_kernel_kptr_restrict]
     distros: [rocky-9, rhel-8, rhel-9]   # not in the Ubuntu 24.04 content
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-004
     description: No core dumps from setuid programs (fs.suid_dumpable=0)
     threat: Credential and token harvesting from memory dumps of privileged processes.
     ruleIds: [xccdf_org.ssgproject.content_rule_sysctl_fs_suid_dumpable]
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-005
     description: Audit kernel module load and unload
@@ -114,13 +115,13 @@ imageAdditions:
       - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_init
       - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_finit
       - xccdf_org.ssgproject.content_rule_audit_rules_kernel_module_loading_delete
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-006
     description: Audit every use of sudo
     threat: Privilege escalation and abuse of administrative access without a high-signal record.
     ruleIds: [xccdf_org.ssgproject.content_rule_audit_rules_privileged_commands_sudo]
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-007
     description: Audit from early boot (audit=1, audit_backlog_limit=8192)
@@ -130,7 +131,7 @@ imageAdditions:
       - xccdf_org.ssgproject.content_rule_grub2_audit_backlog_limit_argument
     values:
       var_audit_backlog_limit: "8192"
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
   - id: ADD-IMG-008
     description: System-wide crypto policy DEFAULT:NO-SHA1
@@ -139,7 +140,7 @@ imageAdditions:
     values:
       var_system_crypto_policy: "DEFAULT:NO-SHA1"
     distros: [rocky-9, rhel-8, rhel-9]   # Ubuntu has no system crypto policies
-    approvedBy: TBD-security-architecture
+    approvedBy: security-architecture-lead
     reviewBy: "2027-06-30"
 
 targets:

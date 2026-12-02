@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$v := .Data}}
+<section class="card narrow auth">
+  <h1>Sign in</h1>
+  {{if $v.Notice}}<div class="notice" role="status">{{$v.Notice}}</div>{{end}}
+  {{if $v.Error}}<div class="alert" role="alert">{{$v.Error}}</div>{{end}}
+  <form method="post" action="/auth/login">
+    <input type="hidden" name="next" value="{{$v.Next}}">
+    <label for="email">Work email</label>
+    <input id="email" name="email" type="email" value="{{$v.Email}}" autocomplete="username" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button class="button primary wide">Sign in</button>
+  </form>
+  <p class="hint">No account yet? <a href="/auth/register">Register</a>. An administrator approves new accounts and assigns your team and role.</p>
+</section>
+{{end}}

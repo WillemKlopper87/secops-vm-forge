@@ -11,7 +11,9 @@
 //	forgectl login [-issuer URL -client-id ID]   OIDC device flow; or FORGE_OIDC_ISSUER / FORGE_OIDC_CLI_CLIENT_ID
 //	forgectl whoami | logout
 //
-// Environment: FORGE_URL (default http://127.0.0.1:8080).
+// Environment: FORGE_URL (default http://127.0.0.1:8080); FORGE_TOKEN, a
+// personal API token from the portal's Account page (servers with local
+// accounts), used instead of `forgectl login`.
 // Dev mode only: FORGE_DEV_USER, FORGE_DEV_ROLES are sent as headers.
 package main
 
@@ -22,7 +24,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -284,6 +288,11 @@ func call(method, path string, body, out any) (int, error) {
 		req.Header.Set("X-Forge-Dev-User", u)
 		req.Header.Set("X-Forge-Dev-Roles", os.Getenv("FORGE_DEV_ROLES"))
 		req.Header.Set("X-Forge-Dev-Teams", os.Getenv("FORGE_DEV_TEAMS"))
+	} else if pat := os.Getenv("FORGE_TOKEN"); pat != "" { // personal API token (local accounts)
+		if req.URL.Scheme != "https" && !loopbackURL(req.URL) {
+			return 0, errors.New("FORGE_TOKEN is only sent over https (or to a loopback address)")
+		}
+		req.Header.Set("Authorization", "Bearer "+pat)
 	} else {
 		tok, err := bearerToken(req.Context())
 		if err != nil {
@@ -304,4 +313,13 @@ func call(method, path string, body, out any) (int, error) {
 		}
 	}
 	return resp.StatusCode, nil
+}
+
+func loopbackURL(u *url.URL) bool {
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

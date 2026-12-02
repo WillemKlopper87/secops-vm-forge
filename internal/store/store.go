@@ -99,6 +99,7 @@ type Store interface {
 	Health(ctx context.Context, requestIDs []string) (map[string]HostHealth, error)
 
 	ComplianceStore
+	UserStore
 	CatalogRequests
 }
 
@@ -128,6 +129,7 @@ type Memory struct {
 	health     map[string]HostHealth
 	compliance map[string]HostCompliance
 	reportKeys map[string]string // request ID -> report secret SHA-256
+	accounts   *memUsers
 	catalog    map[int64]CatalogRequest
 	catSeq     int64
 }

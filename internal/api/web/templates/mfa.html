@@ -1,0 +1,25 @@
+{{define "content"}}
+{{$v := .Data}}
+<section class="card narrow auth">
+  {{if $v.Enrol}}
+  <h1>Set up two-step sign-in</h1>
+  <p>Your role can approve requests or change security settings, so it needs a second factor.
+     Add Forge to an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and similar), then enter the 6-digit code it shows.</p>
+  <label>Setup key</label>
+  <p class="secret mono" aria-label="Setup key">{{$v.Secret}}</p>
+  <p class="hint">Type: time-based · 6 digits · 30 seconds. Account: {{$v.Email}}.</p>
+  <details class="hint"><summary>Setup link</summary><p class="mono small wrap">{{$v.OTPAuthURI}}</p></details>
+  {{else}}
+  <h1>Two-step sign-in</h1>
+  <p>Enter the 6-digit code from your authenticator app for {{$v.Email}}.</p>
+  {{end}}
+  {{if $v.Error}}<div class="alert" role="alert">{{$v.Error}}</div>{{end}}
+  <form method="post" action="/auth/mfa">
+    <input type="hidden" name="next" value="{{$v.Next}}">
+    <label for="code">Code</label>
+    <input id="code" name="code" class="mono" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" autocomplete="one-time-code" required autofocus>
+    <button class="button primary wide">{{if $v.Enrol}}Turn on and sign in{{else}}Verify{{end}}</button>
+  </form>
+  <p class="hint">Lost your authenticator? A Forge administrator can reset it.</p>
+</section>
+{{end}}

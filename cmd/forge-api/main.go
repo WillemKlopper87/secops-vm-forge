@@ -12,7 +12,12 @@
 // Authentication, one of:
 //
 //	FORGE_DEV_MODE=1          header/default-user auth, loopback only (FORGE_DEV_USER)
-//	FORGE_OIDC_ISSUER, FORGE_OIDC_CLIENT_ID, FORGE_OIDC_CLIENT_SECRET, FORGE_PUBLIC_URL,
+//	FORGE_AUTH=local          Forge's own accounts (needs FORGE_DATABASE_URL): FORGE_SESSION_KEY,
+//	                          FORGE_EMAIL_DOMAINS (who may register), FORGE_SESSION_TTL (8h),
+//	                          FORGE_IDLE_TIMEOUT (30m). Create the first administrator with
+//	                          `forge-api create-admin -email you@corp.io -name "Your Name"`
+//	                          (password on stdin).
+//	FORGE_AUTH=oidc (default) FORGE_OIDC_ISSUER, FORGE_OIDC_CLIENT_ID, FORGE_OIDC_CLIENT_SECRET, FORGE_PUBLIC_URL,
 //	FORGE_SESSION_KEY (hex, >= 32 bytes), optional FORGE_OIDC_CLI_CLIENT_ID,
 //	FORGE_OIDC_EMAIL_DOMAINS (comma list of domains allowed to sign in, e.g. corp.io),
 //	FORGE_OIDC_GROUPS_CLAIM (groups), FORGE_OIDC_EMAIL_CLAIM (email), FORGE_GROUP_PREFIX (forge-),
@@ -48,6 +53,13 @@ import (
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) > 1 && os.Args[1] == "create-admin" {
+		if err := createAdmin(os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			log.Error("create-admin failed", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("forge-api exited", "err", err)
 		os.Exit(1)
@@ -59,10 +71,6 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	listen := config.Env("FORGE_LISTEN", "127.0.0.1:8080")
-	auth, err := authenticator(ctx, log, listen)
-	if err != nil {
-		return err
-	}
 	cat, err := config.Catalog()
 	if err != nil {
 		return err
@@ -95,6 +103,10 @@ func run(log *slog.Logger) error {
 		if images, err = config.Images(); err != nil {
 			return err
 		}
+	}
+	auth, err := authenticator(ctx, log, listen, st)
+	if err != nil {
+		return err
 	}
 
 	topts, mTLS, err := config.TemporalOptions()
@@ -144,7 +156,7 @@ func run(log *slog.Logger) error {
 	return nil
 }
 
-func authenticator(ctx context.Context, log *slog.Logger, listen string) (api.Authenticator, error) {
+func authenticator(ctx context.Context, log *slog.Logger, listen string, st store.Store) (api.Authenticator, error) {
 	if os.Getenv("FORGE_DEV_MODE") == "1" {
 		host, _, err := net.SplitHostPort(listen)
 		if err != nil {
@@ -160,13 +172,33 @@ func authenticator(ctx context.Context, log *slog.Logger, listen string) (api.Au
 	if err != nil || len(sk) < 32 {
 		return nil, errors.New("FORGE_SESSION_KEY must be >= 32 bytes of hex (openssl rand -hex 32), or set FORGE_DEV_MODE=1")
 	}
-	ttl := time.Hour
-	if v := os.Getenv("FORGE_SESSION_TTL"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < 5*time.Minute || d > 12*time.Hour {
-			return nil, errors.New("FORGE_SESSION_TTL must be a duration between 5m and 12h")
+	mode := config.Env("FORGE_AUTH", "oidc")
+	defTTL := time.Hour // OIDC: group changes in the IdP apply within it
+	if mode == "local" {
+		defTTL = 8 * time.Hour // a working day; idle timeout ends unattended sessions sooner
+	}
+	ttl, err := envDuration("FORGE_SESSION_TTL", defTTL, 5*time.Minute, 12*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	switch mode {
+	case "local":
+		if _, isPG := st.(*store.Postgres); !isPG {
+			return nil, errors.New("FORGE_AUTH=local needs FORGE_DATABASE_URL: accounts must survive restarts")
 		}
-		ttl = d
+		idle, err := envDuration("FORGE_IDLE_TIMEOUT", 30*time.Minute, 5*time.Minute, 4*time.Hour)
+		if err != nil {
+			return nil, err
+		}
+		if os.Getenv("FORGE_EMAIL_DOMAINS") == "" {
+			return nil, errors.New("FORGE_EMAIL_DOMAINS is required for local accounts (comma list, e.g. corp.io)")
+		}
+		log.Info("local accounts", "sessionTTL", ttl, "idleTimeout", idle)
+		return api.NewLocal(api.LocalConfig{Store: st, SessionKey: sk, SessionTTL: ttl, IdleTimeout: idle,
+			EmailDomains: strings.Split(os.Getenv("FORGE_EMAIL_DOMAINS"), ",")})
+	case "oidc":
+	default:
+		return nil, errors.New("FORGE_AUTH must be local or oidc")
 	}
 	for _, k := range []string{"FORGE_OIDC_ISSUER", "FORGE_OIDC_CLIENT_ID", "FORGE_OIDC_CLIENT_SECRET", "FORGE_PUBLIC_URL", "FORGE_OIDC_EMAIL_DOMAINS"} {
 		if os.Getenv(k) == "" {
@@ -186,6 +218,18 @@ func authenticator(ctx context.Context, log *slog.Logger, listen string) (api.Au
 		EmailClaim:      config.Env("FORGE_OIDC_EMAIL_CLAIM", "email"),
 		Groups:          api.GroupMapping{Prefix: config.Env("FORGE_GROUP_PREFIX", "forge-")},
 	})
+}
+
+func envDuration(k string, def, lo, hi time.Duration) (time.Duration, error) {
+	v := os.Getenv(k)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < lo || d > hi {
+		return 0, errors.New(k + " must be a duration between " + lo.String() + " and " + hi.String())
+	}
+	return d, nil
 }
 
 func envInt(k string, def int) int {

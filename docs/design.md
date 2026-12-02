@@ -529,5 +529,28 @@ is deferred, and Ollama drops to last.
 3. **Git host** — GitHub or GitLab (approval PRs, catalog, CI for Packer). *Decided: GitHub; pipelines run as `make` targets, no paid CI needed.*
 4. **Workflow engine** — Temporal (recommended) vs River if running Temporal isn't acceptable. *Decided: Temporal.*
 5. **SSH access model** — Vault SSH CA, Teleport, or existing bastion. *Decided: Vault SSH CA (`make vault-ssh-ca`).*
-6. **Exceptions Register owner** — who signs off on standing exceptions per role version.
-7. **Developer sudo** — confirm developers keep sudo; if so, accept detect-not-prevent for agent tampering (R3).
+6. **Exceptions Register owner** — who signs off on standing exceptions per role version. *Decided (2 Dec 2026): the security architecture lead, with a deputy, reviewing the register quarterly; `approvedBy` names the role.*
+7. **Developer sudo** — confirm developers keep sudo; if so, accept detect-not-prevent for agent tampering (R3). *Decided: developers keep sudo; tampering is detected (Falcon, audit tamper rules, AIDE, weekly scan), not prevented.*
+
+Security decisions taken on 2 December 2026:
+
+8. **Curated image additions** ADD-IMG-001 to 008 — *approved*. Watch for SCTP users (telecom-style
+   workloads) and SHA-1-only peers in the pilot.
+9. **RHEL-family crypto policy** — *`DEFAULT:NO-SHA1`* (ADD-IMG-008). `FUTURE` breaks too many
+   internal services; plain `DEFAULT` still accepts SHA-1 signatures.
+10. **sudo re-authentication** — *15 minutes* (the CIS maximum). The CIS Level 1 profile already
+    enforces this for password sudo, so nothing is added. It does not apply to the VM owner, who
+    signs in with an SSH certificate, has no password and therefore has `NOPASSWD` sudo; their
+    sudo use is audited instead (ADD-IMG-006) and forwarded to the SIEM.
+11. **Partition layout** — *separate LVM volumes* for `/tmp`, `/var`, `/var/log`, `/var/log/audit`
+    and `/home`, so logs cannot fill the root disk and CIS mount options apply per volume.
+    Plan: [partition-layout-plan.md](partition-layout-plan.md) (a second LVM disk in each image).
+12. **fapolicyd** — *off*. Pilot it later in audit mode on the server role only; on developer VMs it
+    blocks compilers and toolchains.
+13. **`siem_audit_keys`** — *empty (forward every audit event) during the pilot*; filter to `forge_`,
+    `modules` and `privileged` only if SIEM volume or cost demands it.
+14. **Portal accounts** — *Forge's own local accounts until SSO is connected*: self-registration
+    with administrator approval, TOTP for approvers, SecOps and administrators, personal API tokens
+    for `forgectl` and integrations. SSO will reuse the same user table and sessions.
+15. **eth_hacker_workbench** — connects through the API with a dedicated account and API token,
+    read-only at first.

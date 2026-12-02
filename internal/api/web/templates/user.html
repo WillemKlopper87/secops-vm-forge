@@ -1,0 +1,65 @@
+{{define "content"}}
+{{$v := .Data}}{{$u := $v.User}}
+<p><a href="/admin/users">← Users</a></p>
+<section class="card">
+  <div class="card-head">
+    <h1>{{$u.Name}} <span class="muted small">{{$u.Email}}</span></h1>
+    <span class="state {{if eq $u.Status "pending"}}state-open{{else if eq $u.Status "active"}}state-ready{{else}}state-rejected{{end}}">{{$u.Status}}</span>
+  </div>
+  {{if $v.Notice}}<div class="notice" role="status">{{$v.Notice}}</div>{{end}}
+  {{if $v.Error}}<div class="alert" role="alert">{{$v.Error}}</div>{{end}}
+  <dl class="gate">
+    <dt>Registered</dt><dd>{{ts $u.CreatedAt}}</dd>
+    <dt>Approved</dt><dd>{{ts $u.ApprovedAt}}{{if $u.ApprovedBy}} by {{$u.ApprovedBy}}{{end}}</dd>
+    <dt>Sign-in</dt><dd>{{$u.Source}} · last {{ts $u.LastLoginAt}}{{if $v.Locked}} · <span class="badge warn">locked until {{ts $u.LockedUntil}}</span>{{end}}</dd>
+    <dt>Two-step sign-in</dt><dd>{{if $u.TOTPEnabled}}on{{else if $v.MFA}}required, not set up yet{{else}}not required{{end}}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Roles and teams</h2>
+  <form method="post" action="/admin/users/{{$u.Email}}">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <fieldset>
+      <legend>Roles</legend>
+      <div class="checks">
+      {{range $v.Roles}}<label><input type="checkbox" name="roles" value="{{.}}" {{if has $u.Roles .}}checked{{end}}> {{.}}</label>{{end}}
+      </div>
+      <p class="hint">approver, secops and admin need two-step sign-in; the user sets it up at their next sign-in.</p>
+    </fieldset>
+    <div class="row2">
+      <div>
+        <label for="teams">Teams</label>
+        <input id="teams" name="teams" class="mono" value="{{$v.Teams}}" placeholder="data-science, platform">
+        <p class="hint">Comma-separated. The first is the default team for requests.</p>
+      </div>
+      <div>
+        <label for="approverFor">Approves for teams</label>
+        <input id="approverFor" name="approverFor" class="mono" value="{{$v.Approver}}" placeholder="data-science">
+      </div>
+    </div>
+    <div class="actions">
+      {{if eq $u.Status "pending"}}
+      <button class="button primary" name="action" value="approve">Approve</button>
+      {{else}}
+      <button class="button primary" name="action" value="save">Save</button>
+      {{end}}
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Account actions</h2>
+  <form method="post" action="/admin/users/{{$u.Email}}" class="actions">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    {{if eq $u.Status "disabled"}}
+      <button class="button" name="action" value="enable">Enable</button>
+    {{else if not $v.Self}}
+      <button class="button danger" name="action" value="disable">{{if eq $u.Status "pending"}}Reject{{else}}Disable{{end}}</button>
+    {{end}}
+    {{if $u.TOTPEnabled}}<button class="button" name="action" value="reset-mfa">Reset two-step sign-in</button>{{end}}
+    {{if $v.Locked}}<button class="button" name="action" value="unlock">Unlock</button>{{end}}
+  </form>
+  <p class="hint">Every change signs the user out. Disabling and resetting two-step sign-in also revoke their API tokens (enabling does not bring them back).</p>
+</section>
+{{end}}

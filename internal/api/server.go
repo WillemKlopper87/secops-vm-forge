@@ -16,6 +16,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
@@ -46,6 +47,8 @@ type Server struct {
 	SSH         SSHSigner                       // optional; nil disables certificate renewal
 	Log         *slog.Logger
 	Now         func() time.Time
+
+	adminMu sync.Mutex // serializes user-account changes (accounts.go)
 }
 
 const maxJSONBody = 1 << 20      // 1 MiB for user requests

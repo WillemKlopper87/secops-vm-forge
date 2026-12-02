@@ -18,9 +18,10 @@
     <a href="/requests/new">New VM</a>
     <a href="/fleet">Fleet</a>
     <a href="/catalog">Catalog</a>
+    {{if has .User.Roles "admin"}}<a href="/admin/users">Users</a>{{end}}
   </nav>
   <div class="who">
-    <span title="{{join .User.Roles ", "}}">{{.User.Email}}</span>
+    {{if and .Local (eq .User.Via "session")}}<a href="/account" title="{{join .User.Roles ", "}}">{{.User.Email}}</a>{{else}}<span title="{{join .User.Roles ", "}}">{{.User.Email}}</span>{{end}}
     {{if .User.Team}}<span class="muted">· {{.User.Team}}</span>{{end}}
     {{if eq .User.Via "session"}}
     <form method="post" action="/auth/logout" class="inline">
