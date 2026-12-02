@@ -42,7 +42,6 @@ type Server struct {
 	Artifacts   ArtifactStore
 	Auth        Authenticator
 	CallbackKey []byte
-	ReportTTL   time.Duration                   // compliance report token lifetime; DefaultReportTTL when 0
 	Quota       func(owner string) policy.Quota // limits; usage is filled from Store
 	SSH         SSHSigner                       // optional; nil disables certificate renewal
 	Log         *slog.Logger
@@ -76,7 +75,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Called by the VM; authenticated by the one-time callback token, not OIDC.
 	mux.HandleFunc("POST /api/v1/callback/{id}", s.callback)
-	// Weekly compliance reports from the VM; authenticated by its report token.
+	// Weekly compliance reports from the VM; authenticated by its report secret.
 	mux.HandleFunc("POST /api/v1/compliance/{id}", s.compliance)
 
 	if rp, ok := s.Auth.(RouteProvider); ok {
@@ -253,6 +252,9 @@ type CallbackBody struct {
 	BaselineB64 string `json:"baseline"` // JSON baseline, base64
 	ARFB64      string `json:"arf"`      // OpenSCAP ARF XML, base64
 	BaselineSHA string `json:"baselineSha256"`
+	// SHA-256 (hex) of the secret the VM generated for its weekly
+	// compliance reports; optional (older agents send none).
+	ReportKeySHA string `json:"reportKeySha256,omitempty"`
 }
 
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
@@ -272,12 +274,20 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "arf and baseline must be non-empty base64")
 		return
 	}
+	if body.ReportKeySHA != "" && !sha256HexRe.MatchString(body.ReportKeySHA) {
+		writeErr(w, http.StatusBadRequest, "reportKeySha256 must be 64 lowercase hex characters")
+		return
+	}
 	// One callback per request, bound to its content: the first body is
 	// recorded by digest; the same body again (the host retrying after an
 	// error on our side) is delivered again, which is harmless because the
 	// files are identical and the workflow takes only the first signal. A
 	// different body is refused, so evidence can't be swapped afterwards.
-	digest := sha256.Sum256([]byte(fmt.Sprintf("%d|%d:%s|%d:%s|%d:%s", body.AnsibleRC, len(body.BaselineSHA), body.BaselineSHA, len(body.ARFB64), body.ARFB64, len(body.BaselineB64), body.BaselineB64)))
+	canon := fmt.Sprintf("%d|%d:%s|%d:%s|%d:%s", body.AnsibleRC, len(body.BaselineSHA), body.BaselineSHA, len(body.ARFB64), body.ARFB64, len(body.BaselineB64), body.BaselineB64)
+	if body.ReportKeySHA != "" { // appended only when present: older digests stay valid
+		canon += "|report:" + body.ReportKeySHA
+	}
+	digest := sha256.Sum256([]byte(canon))
 	if err := s.Store.ConsumeCallback(r.Context(), id, hex.EncodeToString(digest[:])); err != nil {
 		writeErr(w, http.StatusConflict, "callback already received")
 		return
@@ -298,14 +308,18 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	// Hand over the weekly report credential here, not in user-data.
-	grant, err := s.reportGrant(id)
-	if err != nil {
-		s.internal(w, err)
-		return
+	// The digest above binds the key, so a replayed callback can only
+	// register the key the VM itself sent.
+	resp := map[string]any{}
+	if body.ReportKeySHA != "" {
+		if err := s.Store.SetReportKey(ctx, id, body.ReportKeySHA); err != nil {
+			s.internal(w, err)
+			return
+		}
+		resp = map[string]any{"report": reportGrant(id)}
 	}
 	s.Log.Info("host callback", "request", id, "ansibleRc", body.AnsibleRC, "remote", r.RemoteAddr)
-	writeJSON(w, http.StatusAccepted, map[string]any{"report": grant})
+	writeJSON(w, http.StatusAccepted, resp)
 }
 
 // ---- helpers ---------------------------------------------------------------

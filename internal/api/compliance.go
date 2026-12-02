@@ -2,18 +2,22 @@ package api
 
 // Weekly compliance reports from running VMs (forge-agent scan).
 //
-// A VM gets its first report token in the callback response, never in
-// user-data: user-data stays readable from the cloud metadata service by any
-// local process for the VM's life. Every accepted report returns a fresh
-// token, so a VM that reports weekly never runs out; one that stays off
-// longer than DefaultReportTTL stops reporting, which the portal shows as a
-// stale scan.
+// Authentication: at provisioning the agent generates a random secret, keeps
+// it root-only and sends only its SHA-256 in the callback body. The callback
+// is bound to its body digest, so a replay (the one-time callback token is
+// readable from user-data for its 2 h life) cannot register another key, and
+// nothing that could authenticate a report ever leaves the VM in a response
+// or user-data. Reports carry the secret; forge-api compares its hash with
+// the registered one and stops accepting it once the VM is inactive.
 //
 // The report is the VM's own account of itself: root on the VM could send a
 // false one. It is for visibility (portal, API, audit on change); the SIEM
 // receives the same lines independently from the host's forwarder.
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -23,13 +27,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/WillemKlopper87/secops-vm-forge/internal/callbacktoken"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
-
-// DefaultReportTTL is how long a report token stays valid; each accepted
-// weekly report renews it.
-const DefaultReportTTL = 180 * 24 * time.Hour
 
 const (
 	maxReportBody   = 1 << 20
@@ -39,13 +38,15 @@ const (
 	maxClockSkew    = 10 * time.Minute
 )
 
-var ruleIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,256}$`)
+var (
+	ruleIDRe    = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,256}$`)
+	sha256HexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
 
-// ReportGrant is returned in the callback response and after every accepted
-// report: where to send the next report and the token to send it with.
+// ReportGrant is returned in the callback response when the VM registered a
+// report key: where to send weekly reports (relative to the API origin).
 type ReportGrant struct {
-	Path  string `json:"path"` // relative to the API origin
-	Token string `json:"token"`
+	Path string `json:"path"`
 }
 
 // ComplianceReport is the body forge-agent scan sends.
@@ -61,16 +62,26 @@ type ComplianceReport struct {
 	Reason        string    `json:"reason,omitempty"`
 }
 
-func (s *Server) reportTTL() time.Duration {
-	if s.ReportTTL > 0 {
-		return s.ReportTTL
-	}
-	return DefaultReportTTL
+func reportGrant(requestID string) ReportGrant {
+	return ReportGrant{Path: "/api/v1/compliance/" + requestID}
 }
 
-func (s *Server) reportGrant(requestID string) (ReportGrant, error) {
-	tok, err := callbacktoken.IssueReport(s.CallbackKey, requestID, s.reportTTL(), s.now())
-	return ReportGrant{Path: "/api/v1/compliance/" + requestID, Token: tok}, err
+// reportAuthorized checks the bearer secret against the registered hash.
+// Every failure looks the same to the caller.
+func (s *Server) reportAuthorized(r *http.Request, id string) (bool, error) {
+	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || secret == "" {
+		return false, nil
+	}
+	want, err := s.Store.ReportKey(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || want == "" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	got := sha256.Sum256([]byte(secret))
+	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(got[:])), []byte(want)) == 1, nil
 }
 
 // validate checks the report and returns it with Failed sorted and deduplicated.
@@ -102,19 +113,18 @@ func (c ComplianceReport) validate(now time.Time) (ComplianceReport, error) {
 }
 
 // compliance receives a VM's weekly report. Authenticated by the VM's report
-// token, not OIDC.
+// secret, not OIDC.
 func (s *Server) compliance(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || callbacktoken.VerifyReport(s.CallbackKey, tok, id, s.now()) != nil {
-		writeErr(w, http.StatusUnauthorized, "invalid report token")
+	switch ok, err := s.reportAuthorized(r, id); {
+	case err != nil:
+		s.internal(w, err)
+		return
+	case !ok:
+		writeErr(w, http.StatusUnauthorized, "invalid report credential")
 		return
 	}
 	rec, err := s.Store.Get(r.Context(), id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeErr(w, http.StatusNotFound, "unknown request")
-		return
-	}
 	if err != nil {
 		s.internal(w, err)
 		return
@@ -169,13 +179,8 @@ func (s *Server) compliance(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	grant, err := s.reportGrant(id)
-	if err != nil {
-		s.internal(w, err)
-		return
-	}
 	s.Log.Info("compliance report", "request", id, "result", rep.Result, "failed", len(rep.Failed), "changed", changed)
-	writeJSON(w, http.StatusOK, grant)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // complianceStatus returns the latest weekly scan for a visible request.

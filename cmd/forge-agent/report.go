@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,37 +20,38 @@ import (
 
 // ---- compliance reports to forge-api ------------------------------------------
 
-// reportFile (/etc/forge/report.json, root only) holds where the weekly scan
-// reports and the token to use. The callback response provides the first
-// one and every accepted report replaces it, so it never sits in user-data.
+// reportFile (/etc/forge/report.json, root only) holds the secret this VM
+// generated for its weekly compliance reports and where to send them.
+// forge-api only ever sees the secret's SHA-256 (in the callback body) until
+// the first report, and the secret never appears in user-data or in any
+// response, so neither a callback replay nor metadata access yields it.
 type reportFile struct {
-	URL   string `json:"url"`
-	Token string `json:"token"`
+	URL    string `json:"url,omitempty"` // set from the callback response
+	Secret string `json:"secret"`
 }
 
-// reportGrant is what forge-api returns: a path on the API origin and a token.
+// reportGrant is what the callback response carries: the report path on the
+// API origin.
 type reportGrant struct {
-	Path  string `json:"path"`
-	Token string `json:"token"`
+	Path string `json:"path"`
 }
 
 const reportPathPrefix = "/api/v1/compliance/"
 
-// saveReportGrant resolves the grant against base (the URL the response came
-// from; the report must go to the same origin) and writes it atomically.
-func saveReportGrant(base string, g reportGrant, path string) error {
-	b, err := url.Parse(base)
+func readReportFile(path string) (reportFile, error) {
+	var rf reportFile
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return rf, err
 	}
-	if !strings.HasPrefix(g.Path, reportPathPrefix) || g.Token == "" || strings.ContainsAny(g.Token, " \r\n") {
-		return errors.New("report grant: unexpected path or token")
+	if err := json.Unmarshal(b, &rf); err != nil || rf.Secret == "" {
+		return rf, fmt.Errorf("%s: unreadable", path)
 	}
-	u := b.ResolveReference(&url.URL{Path: g.Path})
-	if u.Host != b.Host || u.Scheme != b.Scheme {
-		return errors.New("report grant: other origin")
-	}
-	data, err := json.Marshal(reportFile{URL: u.String(), Token: g.Token})
+	return rf, nil
+}
+
+func writeReportFile(path string, rf reportFile) error {
+	data, err := json.Marshal(rf)
 	if err != nil {
 		return err
 	}
@@ -58,6 +63,48 @@ func saveReportGrant(base string, g reportGrant, path string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// reportKeyHash returns the SHA-256 (hex) of this VM's report secret,
+// creating the secret on first use. Reusing it keeps callback retries
+// byte-identical, which forge-api requires.
+func reportKeyHash(path string) (string, error) {
+	rf, err := readReportFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return "", err
+		}
+		rf = reportFile{Secret: base64.RawURLEncoding.EncodeToString(b)}
+		err = writeReportFile(path, rf)
+	}
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256([]byte(rf.Secret))
+	return hex.EncodeToString(h[:]), nil
+}
+
+// saveReportURL resolves the grant against base (the URL the callback went
+// to; reports must go to the same origin) and records it next to the secret.
+func saveReportURL(base string, g reportGrant, path string) error {
+	b, err := url.Parse(base)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(g.Path, reportPathPrefix) {
+		return errors.New("report grant: unexpected path")
+	}
+	u := b.ResolveReference(&url.URL{Path: g.Path})
+	if u.Host != b.Host || u.Scheme != b.Scheme {
+		return errors.New("report grant: other origin")
+	}
+	rf, err := readReportFile(path)
+	if err != nil {
+		return err
+	}
+	rf.URL = u.String()
+	return writeReportFile(path, rf)
 }
 
 // complianceReport mirrors api.ComplianceReport.
@@ -76,20 +123,18 @@ type complianceReport struct {
 // errReportGone: forge-api no longer accepts reports for this VM.
 var errReportGone = errors.New("forge-api: VM no longer active")
 
-// postReport sends rep with the token in path, retrying server errors, and
-// stores the renewed token. A missing file means the VM has no grant (it was
-// provisioned before reports existed, or the callback never succeeded).
+// errNoReportGrant: this VM cannot report (provisioned before reports
+// existed, or its callback never succeeded).
+var errNoReportGrant = errors.New("no report grant")
+
+// postReport sends rep with the VM's secret, retrying server errors.
 func postReport(c *http.Client, path string, rep complianceReport, retryDelay time.Duration) error {
-	b, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return os.ErrNotExist
+	rf, err := readReportFile(path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && rf.URL == "") {
+		return errNoReportGrant
 	}
 	if err != nil {
 		return err
-	}
-	var rf reportFile
-	if err := json.Unmarshal(b, &rf); err != nil || rf.URL == "" || rf.Token == "" {
-		return fmt.Errorf("%s: unreadable", path)
 	}
 	body, err := json.Marshal(rep)
 	if err != nil {
@@ -102,7 +147,7 @@ func postReport(c *http.Client, path string, rep complianceReport, retryDelay ti
 		}
 		req, _ := http.NewRequest(http.MethodPost, rf.URL, bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+rf.Token)
+		req.Header.Set("Authorization", "Bearer "+rf.Secret)
 		resp, err := c.Do(req)
 		if err != nil {
 			lastErr = err
@@ -111,12 +156,8 @@ func postReport(c *http.Client, path string, rep complianceReport, retryDelay ti
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		switch {
-		case resp.StatusCode == http.StatusOK:
-			var g reportGrant
-			if err := json.Unmarshal(data, &g); err != nil {
-				return fmt.Errorf("report accepted, renewal unreadable: %w", err)
-			}
-			return saveReportGrant(rf.URL, g, path)
+		case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK:
+			return nil
 		case resp.StatusCode == http.StatusGone:
 			return errReportGone
 		case resp.StatusCode >= 500:

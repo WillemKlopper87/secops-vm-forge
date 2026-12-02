@@ -28,7 +28,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `internal/activities` | All side effects, behind small interfaces |
 | `internal/gates/{falcon,siem,oscap}` | Independent verification gates |
 | `internal/bootstrap` | cloud-init user-data template (pull model, nonce proof) |
-| `internal/callbacktoken` | HMAC, expiring, single-use host callback tokens; domain-separated compliance report tokens |
+| `internal/callbacktoken` | HMAC, expiring, single-use host callback tokens |
 | `internal/provision`, `internal/gitops`, `internal/artifacts`, `internal/store` | Backends (OpenTofu, Git, file store, in-memory store) |
 | `internal/api` | Service layer (all authorization rules), JSON API, portal (`web/`), OIDC + sessions |
 | `internal/store` | Memory and Postgres stores (requests, images, audit), embedded migrations |
@@ -188,13 +188,15 @@ FORGE_DEMO_ADDR=127.0.0.1:8099 FORGE_DEV_USER=you@corp.io go test ./internal/api
   readable via instance metadata to anyone on the host until used (2 h TTL).
   The first callback is recorded by its body digest: an identical retry is
   accepted, a different callback is refused.
-- Weekly compliance reports use a separate report token (a callback token
-  never verifies as one). It is handed over in the callback response, not
-  user-data, kept root-only in `/etc/forge/report.json`, renewed with every
-  accepted report (180-day lifetime) and refused once the VM is inactive.
-  Reports older than the stored one are refused, so an old pass cannot be
-  replayed. A report is the VM's own account: root on the VM could fake it,
-  so it is for visibility; the SIEM gets the same scan from the forwarder.
+- Weekly compliance reports are authenticated by a secret the VM generates
+  itself and keeps root-only (`/etc/forge/report.json`). Only its SHA-256
+  travels, inside the callback body, which the body digest binds: replaying
+  the callback (its token is readable from user-data for 2 h) cannot
+  register another key. The secret is never in user-data or any response,
+  and forge-api refuses it once the VM is inactive. Reports older than the
+  stored one are refused, so an old pass cannot be replayed. A report is the
+  VM's own account: root on the VM could fake it, so it is for visibility;
+  the SIEM gets the same scan from the forwarder.
 - The VM's Ansible run gets only server-controlled values
   (`/etc/forge/ansible-vars.json`); requester free text never reaches it.
 - SSH certificates name one principal, `<user>@<request-id>`, which only that

@@ -145,6 +145,22 @@ func contract(t *testing.T, s Store, prefix string) {
 		t.Fatalf("health for unknown request: %v", err)
 	}
 
+	// Report key: set once; the same value again is fine, another is refused.
+	if k, err := s.ReportKey(ctx, id(3)); err != nil || k != "" {
+		t.Fatalf("report key before registration: %q %v", k, err)
+	}
+	must(s.SetReportKey(ctx, id(3), "aa11"))
+	must(s.SetReportKey(ctx, id(3), "aa11"))
+	if err := s.SetReportKey(ctx, id(3), "bb22"); !errors.Is(err, ErrReportKeySet) {
+		t.Fatalf("replacing report key: %v", err)
+	}
+	if k, _ := s.ReportKey(ctx, id(3)); k != "aa11" {
+		t.Fatalf("report key = %q", k)
+	}
+	if err := s.SetReportKey(ctx, "req-nope", "aa11"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("report key for unknown request: %v", err)
+	}
+
 	// Weekly compliance: change detection, drift-since kept across drift
 	// scans, cleared on pass, replays of older scans refused.
 	report := func(at time.Duration, result string, failed ...string) (bool, error) {

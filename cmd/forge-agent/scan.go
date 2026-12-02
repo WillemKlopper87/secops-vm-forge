@@ -36,7 +36,7 @@ func cmdScan(args []string) error {
 	dir := fs.String("dir", "/var/lib/forge/compliance", "results directory (ARF + last result)")
 	bin := fs.String("oscap", "oscap", "oscap binary")
 	maxRules := fs.Int("max-rule-lines", 50, "at most this many per-rule drift lines")
-	report := fs.String("report", "/etc/forge/report.json", "forge-api report grant (from the callback)")
+	report := fs.String("report", "/etc/forge/report.json", "report secret and URL (from the callback)")
 	fs.Parse(args)
 	return runScan(scanConfig{Request: *req, Dir: *dir, OSCAP: *bin, MaxRuleLines: *maxRules,
 		Report: *report, HTTP: &http.Client{Timeout: time.Minute}, RetryDelay: 30 * time.Second},
@@ -48,7 +48,7 @@ type scanConfig struct {
 	Dir          string
 	OSCAP        string
 	MaxRuleLines int
-	Report       string       // report grant file; reporting is skipped when absent
+	Report       string       // report secret + URL file; reporting is skipped without a URL
 	HTTP         *http.Client // for the report to forge-api
 	RetryDelay   time.Duration
 }
@@ -182,7 +182,7 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 	switch err := postReport(c.HTTP, c.Report, rep, c.RetryDelay); {
 	case err == nil:
 		fmt.Println("forge-agent scan: reported to forge-api")
-	case errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, errNoReportGrant):
 		fmt.Println("forge-agent scan: no report grant; not reporting to forge-api")
 	default:
 		_ = log("warning", fmt.Sprintf("report=failed reason=%q", err.Error()))

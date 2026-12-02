@@ -4,20 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/api"
-	"github.com/WillemKlopper87/secops-vm-forge/internal/callbacktoken"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 )
 
@@ -199,8 +201,8 @@ func TestScanSkipsUnprovisionedHost(t *testing.T) {
 	}
 }
 
-// The scan reports to the real forge-api handler: shapes match, the token
-// is renewed, and the portal store holds the result.
+// The scan reports to the real forge-api handler with the VM's secret:
+// shapes match and the portal store holds the result.
 func TestScanReportsToForgeAPI(t *testing.T) {
 	key := bytes.Repeat([]byte{5}, 32)
 	mem := store.NewMemory()
@@ -216,8 +218,15 @@ func TestScanReportsToForgeAPI(t *testing.T) {
 	h := newScanHarness(t, nil, 0)
 	h.cfg.Report = filepath.Join(t.TempDir(), "report.json")
 	h.cfg.HTTP = ts.Client()
-	tok, _ := callbacktoken.IssueReport(key, "req-1", time.Hour, time.Now())
-	if err := saveReportGrant(ts.URL+"/api/v1/callback/req-1", reportGrant{Path: "/api/v1/compliance/req-1", Token: tok}, h.cfg.Report); err != nil {
+	// As the callback does: register the key hash, then save the URL.
+	kh, err := reportKeyHash(h.cfg.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mem.SetReportKey(context.Background(), "req-1", kh); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveReportURL(ts.URL+"/api/v1/callback/req-1", reportGrant{Path: "/api/v1/compliance/req-1"}, h.cfg.Report); err != nil {
 		t.Fatal(err)
 	}
 	h.results = map[string]string{"rule_a": "fail", "rule_b": "pass"}
@@ -234,11 +243,13 @@ func TestScanReportsToForgeAPI(t *testing.T) {
 	if c := got["req-1"]; c.Result != "drift" || len(c.Failed) != 1 || c.Failed[0] != "rule_a" {
 		t.Fatalf("stored = %+v", got)
 	}
-	b, _ := os.ReadFile(h.cfg.Report)
-	var rf reportFile
-	_ = json.Unmarshal(b, &rf)
-	if rf.Token == "" || rf.URL != ts.URL+"/api/v1/compliance/req-1" {
-		t.Errorf("renewed grant = %+v", rf)
+	// The secret is stable across calls (callback retries stay identical)
+	// and the file is root-only.
+	if again, _ := reportKeyHash(h.cfg.Report); again != kh {
+		t.Error("report secret changed between calls")
+	}
+	if st, _ := os.Stat(h.cfg.Report); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Errorf("report file mode = %v", st.Mode().Perm())
 	}
 
 	// Decommissioned: the scan still succeeds, the failure is logged.
@@ -251,15 +262,64 @@ func TestScanReportsToForgeAPI(t *testing.T) {
 	}
 }
 
-func TestSaveReportGrantStaysOnOrigin(t *testing.T) {
+func TestSaveReportURLStaysOnOrigin(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "report.json")
+	if _, err := reportKeyHash(p); err != nil {
+		t.Fatal(err)
+	}
 	for _, g := range []reportGrant{
-		{Path: "//evil.example/api/v1/compliance/x", Token: "t"},
-		{Path: "/api/v1/other", Token: "t"},
-		{Path: "/api/v1/compliance/x", Token: "a b"},
+		{Path: "//evil.example/api/v1/compliance/x"},
+		{Path: "/api/v1/other"},
 	} {
-		if err := saveReportGrant("https://forge.internal/api/v1/callback/x", g, p); err == nil {
+		if err := saveReportURL("https://forge.internal/api/v1/callback/x", g, p); err == nil {
 			t.Errorf("accepted %+v", g)
 		}
+	}
+	// Without a saved URL the scan does not report.
+	if err := postReport(http.DefaultClient, p, complianceReport{}, 0); !errors.Is(err, errNoReportGrant) {
+		t.Errorf("post without URL: %v", err)
+	}
+}
+
+// forge-agent callback sends the report key hash (stable across runs, so a
+// retry is byte-identical) and records the report URL from the response.
+func TestCallbackRegistersReportKey(t *testing.T) {
+	var hashes []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		h, _ := body["reportKeySha256"].(string)
+		hashes = append(hashes, h)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		w.Write([]byte(`{"report":{"path":"/api/v1/compliance/req-1"}}`))
+	}))
+	defer ts.Close()
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	report := filepath.Join(dir, "report.json")
+	for range 2 {
+		args := []string{"--url", ts.URL + "/api/v1/callback/req-1", "--token-file", write("token", "tok"),
+			"--arf", write("arf.xml", "<x/>"), "--baseline", write("baseline.json", "{}"),
+			"--ansible-rc", write("rc", "0"), "--report", report}
+		if err := cmdCallback(args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(hashes) != 2 || len(hashes[0]) != 64 || hashes[0] != hashes[1] {
+		t.Fatalf("report key hashes = %q", hashes)
+	}
+	rf, err := readReportFile(report)
+	if err != nil || rf.URL != ts.URL+"/api/v1/compliance/req-1" || rf.Secret == "" {
+		t.Fatalf("report file = %+v %v", rf, err)
+	}
+	if strings.Contains(strings.Join(hashes, ""), rf.Secret) {
+		t.Fatal("the secret itself must never be sent in the callback")
 	}
 }

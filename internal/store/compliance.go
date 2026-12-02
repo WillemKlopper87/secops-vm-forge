@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// ErrReportKeySet: the request already has a different report key.
+var ErrReportKeySet = errors.New("store: a different report key is already registered")
+
 // ErrStaleReport: a compliance report no newer than the stored one (a replay
 // or an out-of-order retry). The stored result is kept.
 var ErrStaleReport = errors.New("store: compliance report is not newer than the stored one")
@@ -32,13 +35,45 @@ type HostCompliance struct {
 	DriftSince    time.Time `json:"driftSince,omitzero"` // first scan of the current drift
 }
 
-// ComplianceStore keeps the latest report per VM.
+// ComplianceStore keeps the latest report per VM and the hash of the secret
+// the VM reports with.
 type ComplianceStore interface {
+	// SetReportKey registers the SHA-256 (hex) of the VM's report secret.
+	// Setting the same value again is a no-op; a different one is
+	// ErrReportKeySet, so the key cannot be replaced once registered.
+	SetReportKey(ctx context.Context, requestID, sha256Hex string) error
+	// ReportKey returns the registered hash, or "" if none.
+	ReportKey(ctx context.Context, requestID string) (string, error)
 	// RecordCompliance stores c if it is newer than the stored report
 	// (otherwise ErrStaleReport) and reports whether the result changed,
 	// including a first report that is drift.
 	RecordCompliance(ctx context.Context, c HostCompliance) (changed bool, err error)
 	Compliance(ctx context.Context, requestIDs []string) (map[string]HostCompliance, error)
+}
+
+func (m *Memory) SetReportKey(_ context.Context, id, sha string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.records[id]; !ok {
+		return ErrNotFound
+	}
+	if m.reportKeys == nil {
+		m.reportKeys = map[string]string{}
+	}
+	if got, ok := m.reportKeys[id]; ok && got != sha {
+		return ErrReportKeySet
+	}
+	m.reportKeys[id] = sha
+	return nil
+}
+
+func (m *Memory) ReportKey(_ context.Context, id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.records[id]; !ok {
+		return "", ErrNotFound
+	}
+	return m.reportKeys[id], nil
 }
 
 func (m *Memory) RecordCompliance(_ context.Context, c HostCompliance) (bool, error) {
@@ -78,6 +113,30 @@ func (m *Memory) Compliance(_ context.Context, ids []string) (map[string]HostCom
 		}
 	}
 	return out, nil
+}
+
+func (p *Postgres) SetReportKey(ctx context.Context, id, sha string) error {
+	tag, err := p.Pool.Exec(ctx, `UPDATE requests SET report_key_sha256 = $2
+		WHERE request_id = $1 AND (report_key_sha256 IS NULL OR report_key_sha256 = $2)`, id, sha)
+	if err != nil || tag.RowsAffected() == 1 {
+		return err
+	}
+	if _, err := p.ReportKey(ctx, id); err != nil {
+		return err
+	}
+	return ErrReportKeySet
+}
+
+func (p *Postgres) ReportKey(ctx context.Context, id string) (string, error) {
+	var got *string
+	err := p.Pool.QueryRow(ctx, `SELECT report_key_sha256 FROM requests WHERE request_id = $1`, id).Scan(&got)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil || got == nil {
+		return "", err
+	}
+	return *got, nil
 }
 
 // RecordCompliance upserts only a newer scan; the CTE reads the previous

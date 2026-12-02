@@ -127,6 +127,7 @@ type Memory struct {
 	audit      []AuditEvent
 	health     map[string]HostHealth
 	compliance map[string]HostCompliance
+	reportKeys map[string]string // request ID -> report secret SHA-256
 	catalog    map[int64]CatalogRequest
 	catSeq     int64
 }
