@@ -17,7 +17,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `cmd/forge-api` | REST API: catalog, preview, submit, status, approval, quarantine, lease, host callback |
 | `cmd/forge-worker` | Temporal worker (`FORGE_BACKEND=dryrun` runs everything with fakes) |
 | `cmd/forgectl` | CLI: `validate`, `preview`, `apply -wait`, `status`, `approve`, `extend` |
-| `cmd/forge-agent` | Static binary baked into golden images: signed bundle `pull`, `baseline`, `siem-meta`, `callback` |
+| `cmd/forge-agent` | Static binary baked into golden images: signed bundle `pull`, `baseline`, `siem-meta`, `callback`, weekly compliance `scan` |
 | `cmd/forge-bundle` | CI tool: `keygen`, `build` (deterministic tar.gz + Ed25519 signature), `verify` |
 | `cmd/forge-scaffold` | Catalog assistant: model drafts a plan, policy checks it, Go renders the role, optional draft PR |
 | `cmd/forge-imagereg` | Image factory CI tool: `tailor` (OpenSCAP tailoring + rule-ID verification), `gate`, `register` |

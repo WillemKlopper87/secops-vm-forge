@@ -1,0 +1,16 @@
+# Weekly OpenSCAP scan with the VM's provisioning profile and tailoring.
+# Results: /var/lib/forge/compliance; summary to syslog local5 (SIEM).
+[Unit]
+Description=Forge weekly compliance scan (OpenSCAP)
+After=network-online.target
+# Only provisioned VMs have a request to scan against.
+ConditionPathExists=/etc/forge/request.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/forge-agent scan
+Nice=19
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+TimeoutStartSec=2h
+PrivateTmp=true

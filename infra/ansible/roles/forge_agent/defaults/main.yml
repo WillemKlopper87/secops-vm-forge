@@ -1,0 +1,5 @@
+---
+# Weekly compliance scan (forge-agent scan): systemd OnCalendar and a random
+# delay so a fleet does not scan at the same moment.
+forge_compliance_scan_calendar: "Sun *-*-* 02:00:00"
+forge_compliance_scan_delay: 3h

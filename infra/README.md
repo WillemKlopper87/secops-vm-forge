@@ -132,7 +132,7 @@ Packer template.
 | `ansible/roles/forge_aide` | AIDE reports to syslog local5 (â†’ SIEM); image database rebuilt last at seal, its SHA-256 kept in the image and build evidence; first boot checks once against it, then adopts the host's own baseline |
 | `ansible/roles/forge_falcon` | Pinned sensor, CID, enabled-but-stopped (golden-image mode) |
 | `ansible/roles/forge_osquery` | Pinned osquery; packages, runtimes, binaries + hashes, ports, users |
-| `ansible/roles/forge_agent` | `forge-agent` binary, bundle public key, image metadata |
+| `ansible/roles/forge_agent` | `forge-agent` binary, bundle public key, image metadata, weekly compliance scan timer |
 | `ansible/roles/forge_updates` | unattended-upgrades / dnf-automatic, security only, no auto-reboot |
 | `ansible/roles/forge_scan`, `forge_seal` | Scan + fetch; identity removal with assertions |
 | `oscap/` | Generated tailoring files (do not edit; `make tailor`) |
@@ -141,6 +141,29 @@ Packer template.
 
 Provider-specific runtime operations (`Isolate`/`Release`/`Stop`/`Start`) are
 Phase 2 work in a Go adapter implementing `activities.Provisioner`.
+
+## Weekly compliance scans
+
+Every image carries `forge-compliance-scan.timer` (Sundays 02:00 plus up to
+3 h random delay, `Persistent=true` to catch up after downtime; change with
+`forge_compliance_scan_calendar` / `forge_compliance_scan_delay`). It runs
+`forge-agent scan` only once `/etc/forge/request.json` exists, so image builds
+and unprovisioned boots skip it. The scan re-runs OpenSCAP with the VM's own
+provisioning profile, tailoring and datastream at idle priority, and scores it
+against the role's allowed failures (image exceptions are already deselected
+in the tailoring; standing and approved ad-hoc exceptions come from the
+request). Results stay in `/var/lib/forge/compliance` (`arf.xml`, `last.json`,
+root only), and syslog `local5` (tag `forge-compliance`) carries them to the
+SIEM:
+
+| Line | Severity | Meaning |
+|---|---|---|
+| `result=pass percent=… passed=… failed=0 excepted=…` | notice | Every failure is covered by an exception |
+| `result=drift … new_failures=N fixed=M reason="…"` | warning | Rules fail outside the register, or too few rules were evaluated (content no longer matches the OS) |
+| `result=drift rule=<id> state=new\|still_failing` | warning | One per failing rule (at most 50), compared with last week |
+| `result=error reason="…"` | err | The scan could not run |
+
+Alert on `forge-compliance` lines with `result=drift` or `result=error`.
 
 ## Targets (Phase 4)
 

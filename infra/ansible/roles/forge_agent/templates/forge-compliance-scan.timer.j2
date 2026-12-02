@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Run the Forge compliance scan weekly
+
+[Timer]
+OnCalendar={{ forge_compliance_scan_calendar }}
+RandomizedDelaySec={{ forge_compliance_scan_delay }}
+# Catch up after the VM was off at the scheduled time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
