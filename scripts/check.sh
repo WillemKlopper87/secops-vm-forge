@@ -5,6 +5,7 @@
 #   SKIP_LINT=1     skip yamllint/ansible-lint (e.g. on a box without Python)
 #   SKIP_PACKER=1   skip packer validate
 #   SKIP_VULN=1     skip the Go dependency vulnerability scan (needs network)
+#   SKIP_TOFU=1     skip the OpenTofu module checks (run only when tofu is installed)
 # Configuration arrives as environment variables, checked by require().
 # shellcheck source=scripts/lib.sh disable=SC2154
 source "$(dirname "$0")/lib.sh"
@@ -48,6 +49,16 @@ if [ -z "${SKIP_PACKER:-}" ]; then
   packer validate -syntax-only infra/packer
 else
   warn "packer validate skipped (SKIP_PACKER)"
+fi
+
+if [ -z "${SKIP_TOFU:-}" ] && command -v tofu >/dev/null 2>&1; then
+  log "OpenTofu modules: fmt, validate, mocked plan tests"
+  tofu fmt -check -recursive infra/tofu
+  for m in infra/tofu/modules/*/; do
+    (cd "$m" && tofu init -backend=false -input=false >/dev/null && tofu validate && tofu test)
+  done
+else
+  warn "OpenTofu modules not checked (SKIP_TOFU, or tofu not installed)"
 fi
 
 log "checks passed"
