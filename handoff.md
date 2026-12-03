@@ -2,7 +2,7 @@
 
 Repo: `C:\Users\Wille\Downloads\secops-vm-forge\forge`
 Remote: `github.com/WillemKlopper87/secops-vm-forge` (private), branch `main`.
-Updated 3 December 2026. Everything below is committed and pushed (last commit `464e0c4`), except this file.
+Updated 3 December 2026. Everything below is committed and pushed (last code commit `464e0c4`).
 
 ## 1. The goal
 
