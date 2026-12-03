@@ -21,12 +21,16 @@
     update_cache: true
     cache_valid_time: 3600
 
-# RHEL 9 images ship curl-minimal, which conflicts with the full curl
-# package; it provides the same curl command.
+# EL9 images ship curl-minimal, which conflicts with the full curl package;
+# it provides the same curl command. EL8 has only the full curl package.
 - name: Install prerequisites (RHEL family)
   when: forge_family == 'rhel'
   ansible.builtin.dnf:
-    name: [tar, curl-minimal, procps-ng, libstdc++]
+    name:
+      - tar
+      - "{{ 'curl' if ansible_facts['distribution_major_version'] == '8' else 'curl-minimal' }}"
+      - procps-ng
+      - libstdc++
     state: present
 
 # Minimal Rocky images have no /etc/sysctl.d until something creates it.

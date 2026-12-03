@@ -11,17 +11,19 @@ forge_download_base:
   kubectl: https://dl.k8s.io/release
   helm: https://get.helm.sh
   docker_deb: https://download.docker.com/linux/ubuntu
-  docker_rpm: https://download.docker.com/linux/centos
+  docker_rpm: https://download.docker.com/linux/centos   # Rocky
+  docker_rhel: https://download.docker.com/linux/rhel    # RHEL 8 and 9
 
 forge_catalog_pins:
   docker-ce:
     version: "27.3.1"
     # Docker signs its two repositories with different keys, each checked
-    # against download.docker.com/linux/{ubuntu,centos}/gpg.
+    # against download.docker.com/linux/{ubuntu,centos,rhel}/gpg (centos and
+    # rhel share the rpm key).
     gpg_fingerprint_deb: "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"   # Docker Release (CE deb)
     gpg_fingerprint_rpm: "060A61C51B558A7F742B77AAC52FEB6B621E9F35"   # Docker Release (CE rpm)
     deb_version: "5:27.3.1-1~ubuntu.24.04~noble"
-    rpm_version: "27.3.1-1.el9"
+    rpm_version: "27.3.1-1"    # the role adds .el8 or .el9 for the VM's release
   python-312:
     version: "3.12.7"          # distro python3.12 at its patched level; minor version is enforced
     uv_version: "0.5.4"
@@ -29,7 +31,7 @@ forge_catalog_pins:
     version: "22.11.0"
     sha256: "83bf07dd343002a26211cf1fcd46a9d9534219aad42ee02847816940bf610a72"  # node-v22.11.0-linux-x64.tar.xz, nodejs.org/dist/v22.11.0/SHASUMS256.txt
   postgres-16-client:
-    version: "16.4"            # distro packages (Ubuntu 24.04 main / Rocky 9 AppStream module 16); major enforced
+    version: "16.4"            # distro packages (Ubuntu 24.04 main / RHEL and Rocky AppStream module 16); major enforced
   golang-123:
     version: "1.23.3"
     sha256: "a0afb9744c00648bafb1b90b4aba5bdb86f424f02f9275399ce0c20b93a2c3a8"  # go1.23.3.linux-amd64.tar.gz, go.dev/dl/?mode=json

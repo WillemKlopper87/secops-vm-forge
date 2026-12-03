@@ -5,7 +5,12 @@
   tasks:
     - name: Install Python for Ansible
       ansible.builtin.raw: >-
-        test -e /usr/bin/python3 ||
+        test -e /usr/bin/python3 || test -e /usr/libexec/platform-python ||
         (command -v apt-get >/dev/null && apt-get update && apt-get install -y python3) ||
         dnf install -y python3
+      changed_when: false
+
+    # Red Hat's UBI images have no sudo; Molecule's become needs it.
+    - name: Install sudo on UBI
+      ansible.builtin.raw: command -v sudo >/dev/null || dnf install -y sudo
       changed_when: false

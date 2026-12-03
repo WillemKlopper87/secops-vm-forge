@@ -212,40 +212,40 @@ modules:
     ansibleRole: catalog_docker_ce
     version: "27.3.1"
     allowedRoles: [developer, workstation]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: python-312
     name: Python 3.12 + uv
     ansibleRole: catalog_python_toolchain
     version: "3.12.7"
     allowedRoles: [developer, workstation, server]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: nodejs-22
     name: Node.js 22 LTS
     ansibleRole: catalog_nodejs_lts
     version: "22.11.0"
     allowedRoles: [developer, workstation]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: postgres-16-client
     name: PostgreSQL 16 Client & Tools
     ansibleRole: catalog_pg_client
     version: "16.4"
     allowedRoles: [developer, workstation, server]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: golang-123
     name: Go 1.23 Toolchain
     ansibleRole: catalog_golang
     version: "1.23.3"
     allowedRoles: [developer, workstation]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: k8s-cli
     name: Kubernetes CLI (kubectl + helm)
     ansibleRole: catalog_k8s_cli
     version: "1.31.2"
     allowedRoles: [developer, workstation, server]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]
   - id: vscode-server
     name: VS Code Server
     ansibleRole: catalog_vscode_server
     version: "1.95.2"
     allowedRoles: [developer]
-    supportedDistros: [ubuntu-24.04, rocky-9]
+    supportedDistros: [ubuntu-24.04, rocky-9, rhel-8, rhel-9]

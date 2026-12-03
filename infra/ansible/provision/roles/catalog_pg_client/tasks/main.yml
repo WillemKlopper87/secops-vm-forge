@@ -1,6 +1,8 @@
 ---
-# PostgreSQL 16 client tools from the distro: Ubuntu 24.04 ships 16 in main,
-# Rocky 9 provides it as the postgresql:16 AppStream module.
+# PostgreSQL 16 client tools from the distro: Ubuntu 24.04 ships 16 in main;
+# RHEL 8.10, RHEL 9 and Rocky 9 provide it as the postgresql:16 AppStream
+# module. (Red Hat's UBI containers carry no modules, so Molecule skips this
+# role on its RHEL platforms; see molecule/catalog/converge.yml.)
 - name: Load pins
   ansible.builtin.set_fact:
     pg_pin: "{{ forge_catalog_pins['postgres-16-client'] }}"

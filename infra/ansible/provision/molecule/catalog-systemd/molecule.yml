@@ -1,5 +1,5 @@
 ---
-# Installs one catalog module on both distros in containers that run systemd,
+# Installs one catalog module on every catalog distro in containers that run systemd,
 # for modules whose roles start services or read sshd (docker-ce,
 # vscode-server). Needs privileged containers (Docker Desktop allows them).
 #   MOLECULE_MODULE_ID=docker-ce MOLECULE_MODULE_ROLE=catalog_docker_ce molecule test -s catalog-systemd
@@ -37,10 +37,43 @@ platforms:
     tmpfs:
       - /run
       - /tmp
+  - name: rhel-8-systemd
+    image: registry.access.redhat.com/ubi8/ubi-init:latest
+    dockerfile: Dockerfile.rhel.j2
+    pre_build_image: false
+    privileged: true
+    cgroupns_mode: host
+    override_command: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - /var/lib/docker
+    tmpfs:
+      - /run
+      - /tmp
+  - name: rhel-9-systemd
+    image: registry.access.redhat.com/ubi9/ubi-init:latest
+    dockerfile: Dockerfile.rhel.j2
+    pre_build_image: false
+    privileged: true
+    cgroupns_mode: host
+    override_command: false
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      - /var/lib/docker
+    tmpfs:
+      - /run
+      - /tmp
 provisioner:
   name: ansible
   env:
     ANSIBLE_ROLES_PATH: ../../roles
+  inventory:
+    host_vars:
+      rhel-8-systemd:
+        ansible_python_interpreter: /usr/libexec/platform-python
+        forge_test_ubi: true
+      rhel-9-systemd:
+        forge_test_ubi: true
   playbooks:
     converge: ../catalog/converge.yml
 verifier:

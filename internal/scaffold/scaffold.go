@@ -276,7 +276,7 @@ func PRBody(res Result) string {
 - [ ] Every download URL is the vendor's official release location
 - [ ] Each ` + "`sha256`" + ` REPLACE in provision/group_vars/all.yml filled from the publisher's checksum file (verify its signature where one exists)
 - [ ] Allowed roles are right (no developer tooling on servers without a reason)
-- [ ] Molecule passes on both distros (CI runs it once checksums are filled)
+- [ ] Molecule passes on every catalog distro (CI runs it once checksums are filled)
 - [ ] If anything is wrong, edit ` + "`forge-plan.json`" + ` and run ` + "`forge-scaffold render`" + `; never hand-edit tasks/main.yml
 `)
 	return b.String()

@@ -21,6 +21,18 @@
           - forge_module_role is match('^catalog_[a-z0-9_]+$')
         fail_msg: Set MOLECULE_MODULE_ID (a catalog module ID) and MOLECULE_MODULE_ROLE (its ansibleRole)
 
+    # Red Hat's UBI containers carry no AppStream modules, so the postgresql:16
+    # module cannot install there. Real RHEL VMs have it; the RHEL path is
+    # the same dnf task that Rocky 9 runs in this scenario.
+    - name: Skip modules that need full RHEL repositories on UBI
+      when: forge_test_ubi | default(false) and forge_module_id == 'postgres-16-client'
+      block:
+        - name: Say why this module is skipped
+          ansible.builtin.debug:
+            msg: postgres-16-client needs the RHEL AppStream module, which UBI does not ship; not tested here
+        - name: Stop here for this host
+          ansible.builtin.meta: end_host
+
     - name: Apply the module role
       ansible.builtin.include_role:
         name: "{{ forge_module_role }}"

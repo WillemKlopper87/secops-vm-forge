@@ -7,6 +7,11 @@
     docker_key: "{{ '/etc/apt/keyrings/docker.asc' if forge_family == 'debian' else '/etc/pki/rpm-gpg/docker.asc' }}"
     # Docker's deb and rpm repositories are signed with different keys.
     docker_fingerprint: "{{ forge_catalog_pins['docker-ce']['gpg_fingerprint_deb' if forge_family == 'debian' else 'gpg_fingerprint_rpm'] }}"
+    # Docker publishes separate rpm repositories for RHEL and for CentOS-like
+    # rebuilds (Rocky); both use the rpm key.
+    docker_repo_base: >-
+      {{ forge_download_base['docker_deb' if forge_family == 'debian'
+         else ('docker_rhel' if ansible_facts['distribution'] == 'RedHat' else 'docker_rpm')] }}
 
 - name: Check requested version matches the pin
   ansible.builtin.assert:
@@ -29,7 +34,7 @@
 
 - name: Download Docker signing key
   ansible.builtin.get_url:
-    url: "{{ forge_download_base['docker_deb' if forge_family == 'debian' else 'docker_rpm'] }}/gpg"
+    url: "{{ docker_repo_base }}/gpg"
     dest: "{{ docker_key }}"
     owner: root
     group: root
@@ -87,14 +92,14 @@
       ansible.builtin.yum_repository:
         name: docker-ce-stable
         description: Docker CE Stable
-        baseurl: "{{ forge_download_base.docker_rpm }}/9/x86_64/stable"
+        baseurl: "{{ docker_repo_base }}/{{ ansible_facts['distribution_major_version'] }}/x86_64/stable"
         gpgcheck: true
         gpgkey: "file://{{ docker_key }}"
     - name: Install Docker packages
       ansible.builtin.dnf:
         name:
-          - "docker-ce-{{ docker_pin.rpm_version }}"
-          - "docker-ce-cli-{{ docker_pin.rpm_version }}"
+          - "docker-ce-{{ docker_pin.rpm_version }}.el{{ ansible_facts['distribution_major_version'] }}"
+          - "docker-ce-cli-{{ docker_pin.rpm_version }}.el{{ ansible_facts['distribution_major_version'] }}"
           - containerd.io
           - docker-buildx-plugin
           - docker-compose-plugin

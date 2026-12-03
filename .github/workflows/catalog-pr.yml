@@ -26,7 +26,7 @@ jobs:
           go-version-file: go.mod
       - run: |
           pipx install --include-deps ansible-lint && pipx install yamllint
-          pipx install --include-deps molecule && pipx inject molecule "molecule-plugins[docker]" ansible-core
+          pipx install --include-deps molecule && pipx inject molecule "molecule-plugins[docker]" "ansible-core>=2.16,<2.17"
       - env:
           BASE: ${{ inputs.base }}
         run: make catalog-check

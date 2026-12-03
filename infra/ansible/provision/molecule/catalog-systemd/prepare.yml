@@ -11,6 +11,23 @@
       changed_when: false
       failed_when: boot.stdout not in ['running', 'degraded']
 
+    # RHEL 8's sshd has no drop-in directory; the image's forge_ssh_ca role
+    # creates it and includes it, as here.
+    - name: Create the sshd drop-in directory
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Read sshd drop-ins
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: '^\s*Include\s+/etc/ssh/sshd_config\.d/'
+        line: Include /etc/ssh/sshd_config.d/*.conf
+        insertbefore: BOF
+
     # What developer_overlay (EXC-DEV-002) puts on a real developer VM.
     - name: Allow SSH TCP forwarding as the developer overlay does
       ansible.builtin.copy:

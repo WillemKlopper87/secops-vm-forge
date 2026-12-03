@@ -1,5 +1,7 @@
 ---
-# Installs one catalog module on both distros in containers.
+# Installs one catalog module on every catalog distro in containers. RHEL runs
+# on Red Hat's free UBI images, with ansible-core 2.16 (what RHEL 8 VMs run;
+# 2.17 cannot manage RHEL 8's platform-python 3.6).
 #   MOLECULE_MODULE_ID=golang-123 MOLECULE_MODULE_ROLE=catalog_golang molecule test -s catalog
 #   (from infra/ansible/provision; scripts/catalog-check.sh looks the role up in the catalog)
 # docker-ce and vscode-server need systemd: they use the catalog-systemd scenario.
@@ -15,10 +17,23 @@ platforms:
   - name: rocky-9
     image: docker.io/rockylinux/rockylinux:9
     pre_build_image: false
+  - name: rhel-8
+    image: registry.access.redhat.com/ubi8/ubi-init:latest
+    pre_build_image: true
+  - name: rhel-9
+    image: registry.access.redhat.com/ubi9/ubi-init:latest
+    pre_build_image: true
 provisioner:
   name: ansible
   env:
     ANSIBLE_ROLES_PATH: ../../roles
+  inventory:
+    host_vars:
+      rhel-8:
+        ansible_python_interpreter: /usr/libexec/platform-python
+        forge_test_ubi: true
+      rhel-9:
+        forge_test_ubi: true
 verifier:
   name: ansible
 scenario:

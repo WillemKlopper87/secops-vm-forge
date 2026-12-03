@@ -93,8 +93,9 @@ VM-generated secret, Temporal TLS configuration, catalog register checks
 page (every register rule must be explained in `catalog/baseline.yaml`).
 
 `make catalog-check` (or `ALL_MODULES=1 scripts/catalog-check.sh`) runs
-Molecule for the catalog modules: all 7 install on Ubuntu 24.04 and Rocky 9
-and a second run changes nothing. docker-ce and vscode-server need systemd, so
+Molecule for the catalog modules: all 7 install on Ubuntu 24.04, Rocky 9,
+RHEL 8 and RHEL 9 (Red Hat's UBI images) and a second run changes nothing.
+The PostgreSQL client is skipped on UBI, which has no AppStream modules. docker-ce and vscode-server need systemd, so
 they use the `catalog-systemd` scenario (privileged containers) and a verify
 step (`docker run hello-world`, the inotify limit).
 
@@ -108,8 +109,7 @@ step (`docker run hello-world`, the inotify limit).
   filters, Azure SKUs, RHSM activation key) are flagged VERIFY; the build checks
   them and fails loudly if wrong.
 - Four distros (Ubuntu 24.04, Rocky 9, RHEL 8, RHEL 9) × three targets: 12
-  Packer sources. Catalog modules support Ubuntu and Rocky only for now, so
-  RHEL VMs get none.
+  Packer sources. All 7 catalog modules support all four distros.
 - Additions register (ADD-IMG-001…007, curated CIS Level 2) and exceptions
   register, both compiled into the tailoring files by `forge-imagereg tailor`.
 - AIDE: image database at build, per-host baseline on first boot, daily
@@ -184,7 +184,8 @@ step (`docker run hello-world`, the inotify limit).
 - `forge-scaffold render`: re-render after editing the reviewed
   `forge-plan.json`; `go test ./infra` fails if a generated role is hand-edited.
 - `make catalog-check`: tests + lint for catalog branches, and Molecule
-  installs each changed module on Ubuntu 24.04 and Rocky 9 containers once its
+  installs each changed module on Ubuntu 24.04, Rocky 9, RHEL 8 and RHEL 9
+  containers (ansible-core 2.16, as RHEL 8 VMs run) once its
   checksums are filled (`catalog-systemd` scenario for modules that need
   systemd; skipped with a warning on rootless Docker or with
   `SKIP_SYSTEMD_MOLECULE=1`).

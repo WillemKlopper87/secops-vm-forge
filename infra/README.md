@@ -242,8 +242,9 @@ The model's output is only ever a plan; the role comes from a fixed template
 (`internal/scaffold/render.go`) that uses `ansible.builtin` modules, checksums
 every download, installs into versioned directories under `/opt`, links into
 `/usr/local/bin`, and verifies the installed version. Molecule
-(`provision/molecule/catalog`) installs each module on Ubuntu 24.04 and Rocky 9
-containers and runs it twice to prove a rerun changes nothing. Modules that need
+(`provision/molecule/catalog`) installs each module on Ubuntu 24.04, Rocky 9, RHEL 8 and
+RHEL 9 containers (RHEL on Red Hat's UBI images; the PostgreSQL client is
+skipped there because UBI has no AppStream modules) and runs it twice to prove a rerun changes nothing. Modules that need
 systemd (docker-ce, vscode-server) use `provision/molecule/catalog-systemd`:
 privileged containers running systemd, plus a verify step.
 
@@ -260,7 +261,7 @@ then `ansible-playbook -c local site.yml -e @/etc/forge/ansible-vars.json` appli
 | `server_overlay` | Asserts strict CIS state (forwarding off, no dev tooling) |
 | `developer_overlay` | EXC-DEV-001..003 exactly, then asserts the *effective* state (`sysctl`, `sshd -T`, `findmnt`, `auditctl`) |
 | `workstation_overlay` | XFCE over xrdp bound to 127.0.0.1, reached through the SSH certificate tunnel (EXC-WKS-001) |
-| `catalog_*` (7) | Docker (repo key fingerprint checked per family), Python 3.12 + uv, Node.js, PostgreSQL client, Go, kubectl + helm, VS Code Server prerequisites. Ubuntu and Rocky only for now; RHEL VMs get no catalog modules |
+| `catalog_*` (7) | Docker (repo key fingerprint checked per family), Python 3.12 + uv, Node.js, PostgreSQL client, Go, kubectl + helm, VS Code Server prerequisites. All four distros |
 
 Rules: `ansible.builtin` modules only (hosts have no extra collections), every
 download checksum-pinned in `provision/group_vars/all.yml`, pins must match the

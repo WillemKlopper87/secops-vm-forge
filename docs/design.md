@@ -39,7 +39,7 @@ section 8 were taken on 2 December 2026.
 whole codebase with every finding fixed, Packer validation of all twelve image sources (four
 distros × three targets), Postgres migrations against a real database, the Ubuntu 24.04 and Rocky 9
 image steps run in containers (which found and fixed build bugs), Molecule tests of all seven
-catalog modules on Ubuntu 24.04 and Rocky 9 (install, then a second run that changes nothing), and
+catalog modules on Ubuntu 24.04, Rocky 9, RHEL 8 and RHEL 9 (install, then a second run that changes nothing), and
 a tool scan in December 2026 (govulncheck, go vet, staticcheck, gosec, gitleaks, trivy) whose one
 real finding, Vault certificate lifetime, is fixed. **Not yet verified:** a real VM build, Falcon and Splunk against
 live systems, an external penetration test.
@@ -490,7 +490,7 @@ policy (no plain http, no protected paths such as Falcon, audit, SSH, sudo or lo
 verify commands, plain package names only); (3) render the role from a fixed, builtin-only Go
 template with every checksum left as `REPLACE` for a human to fill from the publisher; (4) optionally
 open a *draft* PR with a reviewer checklist. `make catalog-check` then runs `yamllint`,
-`ansible-lint --profile production` and Molecule on Ubuntu 24.04 and Rocky 9. Nothing reaches the
+`ansible-lint --profile production` and Molecule on Ubuntu 24.04, Rocky 9, RHEL 8 and RHEL 9. Nothing reaches the
 catalog without human review.
 
 ---

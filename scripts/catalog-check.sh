@@ -8,7 +8,9 @@
 # go test enforces builtin-only modules, pins matching the catalog, generated
 # roles matching their reviewed forge-plan.json, and plans passing policy.
 # Molecule then converges each changed catalog module whose checksums are
-# filled, on Ubuntu 24.04 and Rocky 9 (needs molecule + Docker; skipped with
+# filled, on Ubuntu 24.04, Rocky 9, RHEL 8 and RHEL 9 (UBI images). Molecule
+# must run with ansible-core 2.16: 2.17+ cannot manage RHEL 8's
+# platform-python 3.6 (needs molecule + Docker; skipped with
 # a warning when molecule is not installed, or with SKIP_MOLECULE=1).
 # docker-ce and vscode-server run in privileged systemd containers.
 # Configuration arrives as environment variables, checked by require().
