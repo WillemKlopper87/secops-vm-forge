@@ -36,6 +36,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: pipx install --include-deps ansible-lint && pipx install yamllint
+      # Pinned, checksum-verified OpenTofu so make check runs the module tests.
+      - run: scripts/install-tofu.sh && echo "$PWD/build/bin" >> "$GITHUB_PATH"
       - run: SKIP_PACKER=1 make check # packer validate runs on the build host
       - id: m
         env:

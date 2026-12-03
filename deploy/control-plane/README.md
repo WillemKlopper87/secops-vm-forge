@@ -30,7 +30,9 @@ Linux (Ubuntu 24.04 or Rocky 9), 4 vCPU, 8 GB RAM, 50 GB disk, in the
 corporate network. Inbound: 443 from staff networks and from the VM subnets
 (callbacks). Outbound: the cloud API, Falcon, Splunk (REST), Vault, the
 IdP and the Git host. Installed: Docker with the compose plugin, Caddy,
-OpenTofu, git and openssl.
+OpenTofu, git and openssl. Install OpenTofu with
+`sudo scripts/install-tofu.sh /usr/local/bin` from the checkout: it installs
+the pinned version the modules are tested with, after checking its SHA-256.
 
 ## Install
 
