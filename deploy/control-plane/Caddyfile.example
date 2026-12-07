@@ -1,9 +1,11 @@
 # TLS in front of forge-api (it listens on 127.0.0.1:8080 only).
-# Copy to /etc/caddy/Caddyfile. Use a certificate from your internal CA for
-# the host name in FORGE_PUBLIC_URL. VMs must reach /api/v1/callback/* on this
+# deploy/install.sh writes /etc/caddy/Caddyfile from this file. Use a
+# certificate from your internal CA for the host name in FORGE_PUBLIC_URL
+# (install.sh --tls-cert/--tls-key; Caddy runs as user caddy and cannot
+# read /etc/forge). VMs must reach /api/v1/callback/* on this
 # address from the VM subnets; people reach the rest from the corporate network.
 forge.internal.corp {
-	tls /etc/forge/tls/forge.crt /etc/forge/tls/forge.key
+	tls /etc/caddy/tls/forge.crt /etc/caddy/tls/forge.key
 
 	# Server-sent events (live pipeline view) must not be buffered.
 	reverse_proxy 127.0.0.1:8080 {

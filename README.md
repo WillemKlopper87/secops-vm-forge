@@ -47,6 +47,7 @@ forgectl / portal ──► forge-api ──► Temporal ──► forge-worker 
 | `deploy/worker.example.yaml` | Real-backend worker config (secrets via env only) |
 | `infra/` | Phase 1 image factory: Packer, Ansible roles, OpenSCAP tailoring, OpenTofu (see `infra/README.md`) |
 | `scripts/`, `Makefile` | Image factory, bundle publish and catalog checks: `make check`, `make image`, `make bundle`, `make catalog-check`, `make baseline-pdf` (no CI service required; see `infra/README.md`) |
+| `deploy/install.sh` | One-step control-plane install on a fresh VM: dependencies, build, secrets, services, TLS, first admin (`sudo deploy/install.sh --host ... --admin-email ...`) |
 | `deploy/control-plane/` | Control-plane host kit: Postgres + Temporal (compose), hardened systemd units, env templates, secrets helper, TLS proxy example, runbook |
 | `deploy/systemd/` | Monthly image-factory timer for a build VM |
 | `deploy/splunk/` | What to ask the Splunk admin, TLS input config, `make siem-check` |
