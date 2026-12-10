@@ -18,7 +18,7 @@ dir="${1:-build/bin}"
 need curl sha256sum unzip
 [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || die "only linux amd64 is pinned"
 
-if [ -x "$dir/tofu" ] && "$dir/tofu" version | head -n1 | grep -qx "OpenTofu v$TOFU_VERSION"; then
+if [ -x "$dir/tofu" ] && [ "$("$dir/tofu" version | head -n1)" = "OpenTofu v$TOFU_VERSION" ]; then
   log "OpenTofu $TOFU_VERSION already in $dir"
   exit 0
 fi

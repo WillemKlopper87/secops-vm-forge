@@ -64,13 +64,13 @@ scenario_for() {
 
 systemd_ok() {
   [ -z "${SKIP_SYSTEMD_MOLECULE:-}" ] &&
-    ! docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q rootless
+    [[ "$(docker info --format '{{json .SecurityOptions}}' 2>/dev/null)" != *rootless* ]]
 }
 
 ready=()
 for m in "${mods[@]}"; do
   [ -n "$m" ] || continue
-  if awk -v m="  $m:" '$0==m{f=1;next} f&&/^  [a-z0-9-]+:$/{f=0} f' infra/ansible/provision/group_vars/all.yml | grep -q REPLACE; then
+  if [[ "$(awk -v m="  $m:" '$0==m{f=1;next} f&&/^  [a-z0-9-]+:$/{f=0} f' infra/ansible/provision/group_vars/all.yml)" == *REPLACE* ]]; then
     warn "$m still has REPLACE checksums: Molecule skipped until they are filled"
   else
     ready+=("$m")

@@ -4,15 +4,21 @@
 //	forge-imagereg builds   -catalog catalog.yaml -builds infra/packer/builds.json [-only aws|<source>] [-json]
 //	forge-imagereg tailor   -catalog catalog.yaml -out infra/oscap [-datastream ubuntu-24.04=/path/ds.xml ...]
 //	forge-imagereg gate     -catalog catalog.yaml -distro rocky-9 -arf build/rocky-9/arf.xml [-json out.json]
+//	forge-imagereg cvegate  -distro rocky-9 -vulns build/rocky-9/vulns.json -sbom build/rocky-9/sbom.cdx.json \
+//	                        [-exceptions catalog/cve-exceptions.yaml] [-fail-on CRITICAL,HIGH] [-json out.json]
 //	forge-imagereg register -catalog catalog.yaml -distro rocky-9 -target aws-eu-west-1 -region eu-west-1 \
 //	                        -manifest packer-manifest.json -build rocky-9 -arf build/rocky-9/arf.xml \
+//	                        -vulns build/rocky-9/vulns.json -sbom build/rocky-9/sbom.cdx.json \
 //	                        -images catalog/images.yaml -version 2026.12.1 -ssg-version 0.1.79
 //	(register writes to Postgres instead of -images when FORGE_DATABASE_URL is set)
 //	forge-imagereg import   -catalog catalog.yaml -images catalog/images.yaml   (into FORGE_DATABASE_URL)
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,6 +30,7 @@ import (
 	"time"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/cve"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/gates/oscap"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
@@ -32,7 +39,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: forge-imagereg builds|tailor|gate|register|import [flags]")
+		fmt.Fprintln(os.Stderr, "usage: forge-imagereg builds|tailor|gate|cvegate|register|import [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -43,6 +50,8 @@ func main() {
 		err = cmdTailor(os.Args[2:])
 	case "gate":
 		err = cmdGate(os.Args[2:])
+	case "cvegate":
+		err = cmdCVEGate(os.Args[2:])
 	case "register":
 		err = cmdRegister(os.Args[2:])
 	case "import":
@@ -256,6 +265,98 @@ func cmdGate(args []string) error {
 	return nil
 }
 
+// ---- cvegate ------------------------------------------------------------------
+
+// cveEvidence is what the CVE gate checked: the SBOM's digest and size and
+// the gate result.
+type cveEvidence struct {
+	SBOMSHA256     string
+	SBOMComponents int
+	Result         cve.Result
+}
+
+// checkCVEs checks the SBOM and applies the CVE policy to the Trivy report.
+func checkCVEs(distro, vulnsPath, sbomPath, excPath, failOn string, now time.Time) (cveEvidence, error) {
+	var ev cveEvidence
+	sb, err := os.ReadFile(sbomPath)
+	if err != nil {
+		return ev, err
+	}
+	if ev.SBOMComponents, err = cve.CheckSBOM(bytes.NewReader(sb)); err != nil {
+		return ev, fmt.Errorf("%s: %w", sbomPath, err)
+	}
+	sum := sha256.Sum256(sb)
+	ev.SBOMSHA256 = hex.EncodeToString(sum[:])
+	f, err := os.Open(vulnsPath)
+	if err != nil {
+		return ev, err
+	}
+	defer f.Close()
+	rep, err := cve.ParseTrivy(f)
+	if err != nil {
+		return ev, fmt.Errorf("%s: %w", vulnsPath, err)
+	}
+	var exc []cve.Exception
+	if excPath != "" {
+		if exc, err = cve.LoadExceptions(excPath, now); err != nil {
+			return ev, err
+		}
+	}
+	var sev []string
+	for _, s := range strings.Split(failOn, ",") {
+		if s = strings.ToUpper(strings.TrimSpace(s)); s != "" {
+			sev = append(sev, s)
+		}
+	}
+	ev.Result = cve.Evaluate(rep, distro, sev, exc, now)
+	return ev, nil
+}
+
+func printCVEs(distro string, ev cveEvidence) {
+	r := ev.Result
+	fmt.Printf("%s: %s, %d SBOM components, %d findings; blocking %d, excepted %d, %s with no fix yet %d\n",
+		distro, r.OS, ev.SBOMComponents, r.Total, len(r.Blocking), len(r.Excepted), strings.Join(r.FailOn, "/"), r.Unfixed)
+	for _, v := range r.Blocking {
+		fmt.Printf("  BLOCK  %-8s %s %s %s -> %s\n", v.Severity, v.ID, v.Package, v.Installed, v.Fixed)
+	}
+	for _, v := range r.Excepted {
+		fmt.Printf("  EXCEPT %-8s %s %s\n", v.Severity, v.ID, v.Package)
+	}
+	for _, id := range r.Expired {
+		fmt.Printf("  exception for %s has expired\n", id)
+	}
+}
+
+func cmdCVEGate(args []string) error {
+	fs := flag.NewFlagSet("cvegate", flag.ExitOnError)
+	distro := fs.String("distro", "", "distro ID")
+	vulns := fs.String("vulns", "", "Trivy JSON report of the image SBOM")
+	sbom := fs.String("sbom", "", "CycloneDX SBOM of the image")
+	exc := fs.String("exceptions", "catalog/cve-exceptions.yaml", "accepted CVE risks; empty = none")
+	failOn := fs.String("fail-on", strings.Join(cve.DefaultFailOn, ","), "severities that block when a fix exists")
+	jsonOut := fs.String("json", "", "write the result as JSON here")
+	fs.Parse(args)
+	if *distro == "" || *vulns == "" || *sbom == "" {
+		return errors.New("cvegate: -distro, -vulns and -sbom are required")
+	}
+	ev, err := checkCVEs(*distro, *vulns, *sbom, *exc, *failOn, time.Now())
+	if err != nil {
+		return err
+	}
+	if *jsonOut != "" {
+		b, _ := json.MarshalIndent(map[string]any{"sbomSha256": ev.SBOMSHA256, "sbomComponents": ev.SBOMComponents, "result": ev.Result}, "", "  ")
+		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil {
+			return err
+		}
+	}
+	printCVEs(*distro, ev)
+	if !ev.Result.Pass {
+		return errors.New("CVE gate failed: " + ev.Result.Reason)
+	}
+	fmt.Println("CVE gate passed")
+	return nil
+}
+
 // ---- register ----------------------------------------------------------------
 
 func cmdRegister(args []string) error {
@@ -272,10 +373,14 @@ func cmdRegister(args []string) error {
 	ssgVersion := fs.String("ssg-version", "", "ComplianceAsCode/SSG version used")
 	source := fs.String("source-image", "", "upstream source image ID")
 	refFlag := fs.String("ref", "", "image reference for azure (gallery image version ID) and vsphere (folder/template)")
+	vulns := fs.String("vulns", "", "Trivy JSON report of the image SBOM")
+	sbom := fs.String("sbom", "", "CycloneDX SBOM of the image")
+	excPath := fs.String("cve-exceptions", "catalog/cve-exceptions.yaml", "accepted CVE risks; empty = none")
+	failOn := fs.String("fail-on", strings.Join(cve.DefaultFailOn, ","), "severities that block when a fix exists")
 	fs.Parse(args)
 
-	if *distro == "" || *target == "" || *arf == "" || *version == "" {
-		return errors.New("register: -distro, -target, -arf and -version are required")
+	if *distro == "" || *target == "" || *arf == "" || *version == "" || *vulns == "" || *sbom == "" {
+		return errors.New("register: -distro, -target, -arf, -vulns, -sbom and -version are required")
 	}
 	if *build == "" {
 		*build = *distro
@@ -297,6 +402,16 @@ func cmdRegister(args []string) error {
 	if !s.Pass {
 		return errors.New("register: refusing to register an image that fails the gate: " + s.Reason)
 	}
+	// Same for the CVE gate. Exceptions are checked as of now, so one that
+	// expired since the build blocks registration.
+	ev, err := checkCVEs(*distro, *vulns, *sbom, *excPath, *failOn, time.Now())
+	if err != nil {
+		return err
+	}
+	if !ev.Result.Pass {
+		printCVEs(*distro, ev)
+		return errors.New("register: refusing to register an image that fails the CVE gate: " + ev.Result.Reason)
+	}
 	mb, err := os.ReadFile(*manifest)
 	if err != nil {
 		return err
@@ -313,6 +428,7 @@ func cmdRegister(args []string) error {
 		Distro: *distro, Target: *target, Ref: ref, Version: *version,
 		BuiltAt: time.Now().UTC().Truncate(time.Second), OSCAPScore: float64(int(s.Percent*10)) / 10,
 		OSCAPEvaluated: s.Evaluated, SSGVersion: *ssgVersion, BuildRunID: art.RunUUID, SourceImage: *source,
+		SBOMSHA256: ev.SBOMSHA256, CVEUnfixed: ev.Result.Unfixed, CVEExcepted: len(ev.Result.Excepted),
 	}
 	if url := os.Getenv("FORGE_DATABASE_URL"); url != "" {
 		pg, err := store.OpenPostgres(context.Background(), url)
@@ -329,7 +445,8 @@ func cmdRegister(args []string) error {
 	} else if err := imagereg.AppendStatic(*images, img); err != nil {
 		return err
 	}
-	fmt.Printf("registered %s %s -> %s (%.1f%%)\n", *distro, *target, ref, img.OSCAPScore)
+	fmt.Printf("registered %s %s -> %s (%.1f%%, SBOM sha256:%s, %d CVE exception(s), %d with no fix yet)\n",
+		*distro, *target, ref, img.OSCAPScore, ev.SBOMSHA256[:12], img.CVEExcepted, img.CVEUnfixed)
 	return nil
 }
 

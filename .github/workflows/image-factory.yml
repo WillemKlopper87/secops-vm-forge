@@ -99,6 +99,8 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       # Packer + Ansible are expected on the self-hosted runner, as on the build VM.
+      # Pinned, checksum-verified Trivy for the SBOM and CVE gate (step 7b).
+      - run: scripts/install-trivy.sh && echo "$PWD/build/bin" >> "$GITHUB_PATH"
       - env:
           ONLY: ${{ matrix.source }}
         run: make image

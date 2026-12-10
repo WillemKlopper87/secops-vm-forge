@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WillemKlopper87/secops-vm-forge/internal/api"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/testutil"
@@ -212,5 +214,56 @@ func TestBaselinePage(t *testing.T) {
 	}
 	if r, _ := e.page(t, anon, "GET", "/baseline", nil); r.StatusCode == http.StatusOK {
 		t.Error("baseline page served to an anonymous user")
+	}
+}
+
+// swapRegistry lets a test register a newer image after a VM was built.
+type swapRegistry struct{ r *imagereg.Static }
+
+func (s *swapRegistry) Latest(ctx context.Context, distro, target string) (imagereg.Image, error) {
+	return s.r.Latest(ctx, distro, target)
+}
+func (s *swapRegistry) ByRefs(ctx context.Context, refs []string) (map[string]imagereg.Image, error) {
+	return s.r.ByRefs(ctx, refs)
+}
+
+func TestFleetShowsImageAgeAndReboot(t *testing.T) {
+	parse := func(yaml string) *imagereg.Static {
+		r, err := imagereg.ParseStatic([]byte(yaml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	const old = `images:
+  - {distro: ubuntu-24.04, target: aws-eu-west-1, ref: ami-old, version: "2026.11.1", builtAt: 2026-11-03T02:00:00Z, oscapScore: 99}
+`
+	reg := &swapRegistry{parse(old)}
+	now := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC) // 117 days after the build
+	e := newServer(t, func(s *api.Server) { s.Images, s.Now = reg, func() time.Time { return now } })
+	id := e.submit(t, devA, devSpecHost("dev-image-01"))
+
+	_, fleet := e.page(t, devA, "GET", "/fleet", nil)
+	if !strings.Contains(fleet, "2026.11.1") || !strings.Contains(fleet, "117 days old") || !strings.Contains(fleet, ">old<") {
+		t.Fatal("fleet page must show the image version, its age and that it is old")
+	}
+	if strings.Contains(fleet, "newer:") {
+		t.Fatal("no newer image is registered yet")
+	}
+
+	reg.r = parse(old + `  - {distro: ubuntu-24.04, target: aws-eu-west-1, ref: ami-new, version: "2027.02.1", builtAt: 2027-02-02T02:00:00Z, oscapScore: 99}
+`)
+	ctx := context.Background()
+	yes := true
+	if _, err := e.store.RecordCompliance(ctx, store.HostCompliance{RequestID: id, ScannedAt: now.Add(-time.Hour),
+		ReceivedAt: now, Result: "pass", Percent: 100, RebootRequired: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	_, fleet = e.page(t, devA, "GET", "/fleet", nil)
+	if !strings.Contains(fleet, "newer: <span class=\"mono\">2027.02.1</span>") {
+		t.Fatal("fleet page must name the newer image")
+	}
+	if !strings.Contains(fleet, "reboot needed") {
+		t.Fatal("fleet page must show that a reboot is needed")
 	}
 }

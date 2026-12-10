@@ -323,3 +323,55 @@ func TestCallbackRegistersReportKey(t *testing.T) {
 		t.Fatal("the secret itself must never be sent in the callback")
 	}
 }
+
+func TestRebootRequired(t *testing.T) {
+	dir := t.TempDir()
+	flag, debian := filepath.Join(dir, "reboot-required"), filepath.Join(dir, "debian_version")
+	touch := func(p string) {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rc := func(code int, err error) runFunc {
+		return func(name string, args ...string) (int, error) {
+			if name != "needs-restarting" || !slices.Equal(args, []string{"-r"}) {
+				t.Errorf("ran %s %v", name, args)
+			}
+			return code, err
+		}
+	}
+	show := func(b *bool) string {
+		if b == nil {
+			return "unknown"
+		}
+		return fmt.Sprint(*b)
+	}
+	deb := scanConfig{RebootFlag: flag, DebianMarker: debian}
+	el := scanConfig{RebootFlag: flag, DebianMarker: debian, NeedsRestarting: "needs-restarting"}
+
+	for name, tc := range map[string]struct {
+		cfg   scanConfig
+		files []string
+		run   runFunc
+		want  string
+	}{
+		"debian, flag file present": {deb, []string{debian, flag}, nil, "true"},
+		"debian, no flag file":      {deb, []string{debian}, nil, "false"},
+		"el, reboot needed":         {el, nil, rc(1, nil), "true"},
+		"el, no reboot needed":      {el, nil, rc(0, nil), "false"},
+		"el, tool missing":          {el, nil, rc(-1, errors.New("not found")), "unknown"},
+		"el, tool fails":            {el, nil, rc(3, nil), "unknown"},
+		"neither family":            {scanConfig{}, nil, nil, "unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			os.Remove(flag)
+			os.Remove(debian)
+			for _, f := range tc.files {
+				touch(f)
+			}
+			if got := show(rebootRequired(tc.cfg, tc.run)); got != tc.want {
+				t.Errorf("rebootRequired = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

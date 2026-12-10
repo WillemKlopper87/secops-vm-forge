@@ -4,7 +4,9 @@
 #   IMAGE_VERSION=2026.12.31200 scripts/image-register.sh [ONLY]
 #
 # Reads build/evidence/<source>-<version>/ written by image-build.sh.
-# forge-imagereg re-scores the ARF and refuses an image that fails the gate.
+# forge-imagereg re-scores the ARF and re-checks the SBOM and CVE report, and
+# refuses an image that fails either gate (an exception in
+# catalog/cve-exceptions.yaml that has expired since the build counts as failed).
 # With FORGE_DATABASE_URL set it writes to Postgres; otherwise it appends to
 # catalog/images.yaml, which you review and commit (or OPEN_PR=1 to push a
 # branch and open a pull request with the gh CLI).
@@ -19,7 +21,7 @@ need go
 registered=0 failed=()
 while IFS=$'\t' read -r src distro target _builder provider; do
   ev="build/evidence/$src-$IMAGE_VERSION"
-  if [ ! -f "$ev/arf.xml" ] || [ ! -f "$ev/packer-manifest.json" ]; then
+  if [ ! -f "$ev/arf.xml" ] || [ ! -f "$ev/packer-manifest.json" ] || [ ! -f "$ev/sbom.cdx.json" ] || [ ! -f "$ev/vulns.json" ]; then
     [ -n "$ONLY" ] && warn "$src: no evidence in $ev"
     continue
   fi
@@ -36,7 +38,7 @@ while IFS=$'\t' read -r src distro target _builder provider; do
   if run go run ./cmd/forge-imagereg register \
       -catalog "$CATALOG" -images catalog/images.yaml \
       -distro "$distro" -target "$target" -region "${PKR_VAR_region:-}" -build "$src" -ref "$ref" \
-      -manifest "$ev/packer-manifest.json" -arf "$ev/arf.xml" -version "$IMAGE_VERSION"; then
+      -manifest "$ev/packer-manifest.json" -arf "$ev/arf.xml" -version "$IMAGE_VERSION"       -sbom "$ev/sbom.cdx.json" -vulns "$ev/vulns.json" -cve-exceptions catalog/cve-exceptions.yaml; then
     registered=$((registered + 1))
   else
     failed+=("$src")

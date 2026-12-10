@@ -18,6 +18,7 @@ hardening control these images apply.
 | 5 | auditd tamper rules, rsyslog→SIEM (TLS), AIDE, Falcon (no AID), osquery, forge-agent, auto security updates | `ansible/image-agents.yml` | any pin/secret is unset |
 | 6 | OpenSCAP scan → ARF + HTML | `ansible/image-scan.yml` | oscap errors |
 | 7 | **gate** | `forge-imagereg gate` | any rule fails, or fewer than `minEvaluatedRules` evaluated |
+| 7b | **CVE gate**: copy only the package database and OS release files off the VM; on the build host Trivy writes a CycloneDX SBOM and scans it | `scripts/image-cve-scan.sh`, `forge-imagereg cvegate` | a Critical or High CVE with a fix already shipped and no current entry in `catalog/cve-exceptions.yaml`; an SBOM under 100 packages or a scan that found no OS |
 | 8 | seal: delete Falcon AID, machine-id, host keys, osquery DB, forwarder queue, logs; unregister from Red Hat (RHEL); rebuild the AIDE database last | `ansible/image-seal.yml` | an AID is still set; machine-id not reset |
 | 9 | register | `scripts/image-register.sh` → Postgres, or `catalog/images.yaml` to commit | register re-scores and refuses failing ARFs |
 
@@ -35,7 +36,10 @@ an approver and a review date; a rule can't be both added and excepted.
 
 Evidence kept per build in `build/evidence/<source>-<version>/` on the build
 host (archive it to your evidence store; keep 400 days): ARF, HTML report,
-generated remediation playbook, gate JSON, Packer manifest.
+generated remediation playbook, gate JSON, SBOM (`sbom.cdx.json`), Trivy
+report (`vulns.json`), CVE gate JSON, Packer manifest. The registry records
+each image's SBOM SHA-256, so the SBOM in the evidence store can be matched to
+the image it describes.
 
 ## Running the pipelines (no CI service needed)
 
@@ -96,8 +100,12 @@ Packer template.
 2. Copy `packer/pilot.pkrvars.hcl.example` to `pilot.pkrvars.hcl`.
 3. Provide `FALCON_CID` and `SIEM_CA_PEM` (or `SIEM_CA_PEM_FILE`) in the
    environment: see `scripts/image-factory.env.example`.
-4. A build host in the build VPC (Packer, Ansible core 2.17, Go) whose
-   instance profile has the Packer amazon-ebs permissions.
+4. A build host in the build VPC (Packer, Ansible core 2.17, Go, and Trivy
+   from `sudo scripts/install-trivy.sh /usr/local/bin`, pinned and
+   checksum-checked) whose instance profile has the Packer amazon-ebs
+   permissions. Trivy downloads its vulnerability database on each run;
+   point `TRIVY_DB_REPOSITORY` at an internal mirror if the host has no
+   internet access.
 
 ## Things to verify on the first run (marked VERIFY in files)
 

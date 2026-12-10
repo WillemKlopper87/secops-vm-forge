@@ -28,12 +28,24 @@ type Image struct {
 	BuildRunID     string `json:"buildRunId,omitempty"` // Packer run UUID
 	SourceImage    string `json:"sourceImage,omitempty"`
 	Deprecated     bool   `json:"deprecated,omitempty"`
+	// CVE gate evidence: the SHA-256 of the CycloneDX SBOM kept with the
+	// build evidence, and at registration the number of blocking-severity
+	// findings accepted by an exception or with no fix shipped yet.
+	SBOMSHA256  string `json:"sbomSha256,omitempty"`
+	CVEExcepted int    `json:"cveExcepted,omitempty"`
+	CVEUnfixed  int    `json:"cveUnfixed,omitempty"`
 }
 
 var ErrNoImage = errors.New("no registered image for distro/target")
 
 type Registry interface {
 	Latest(ctx context.Context, distro, target string) (Image, error)
+}
+
+// Lookup finds registered images by ref, deprecated ones included. Both
+// registries implement it; the portal uses it to show each VM's image age.
+type Lookup interface {
+	ByRefs(ctx context.Context, refs []string) (map[string]Image, error)
 }
 
 // Static is a file-backed registry for development. Production: Postgres,
@@ -70,6 +82,16 @@ func (s *Static) Latest(_ context.Context, distro, target string) (Image, error)
 		return Image{}, fmt.Errorf("%w: %s on %s", ErrNoImage, distro, target)
 	}
 	return *best, nil
+}
+
+func (s *Static) ByRefs(_ context.Context, refs []string) (map[string]Image, error) {
+	out := map[string]Image{}
+	for _, img := range s.images {
+		if slices.Contains(refs, img.Ref) {
+			out[img.Ref] = img
+		}
+	}
+	return out, nil
 }
 
 // AppendStatic adds img to a registry file (creating it if needed). It

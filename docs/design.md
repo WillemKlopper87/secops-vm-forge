@@ -152,7 +152,7 @@ flowchart LR
 | `forge-agent` | On the VM: signed bundle pull, AIDE baseline, SIEM metadata, callback, weekly compliance scan | standard library, static binary |
 | `forge-bundle` | Build, sign (Ed25519) and verify the provisioning bundle | standard library |
 | `forge-scaffold` | Phase 5: Ollama fills a JSON plan, policy checks it, Go renders the role → draft PR | Ollama REST API, `text/template` |
-| `forge-imagereg` | Image factory: build list, OpenSCAP tailoring, scan gate, image registration, import | small CLI run by `make image` |
+| `forge-imagereg` | Image factory: build list, OpenSCAP tailoring, scan gate, CVE gate (Trivy SBOM + report), image registration, import | small CLI run by `make image` |
 
 The plan named `cobra`, `gofalcon`, `terraform-exec`, `vault/api`, `sqlc` and htmx; the build uses
 the standard library and small REST clients instead, which keeps the dependency list (and
@@ -177,7 +177,7 @@ forge/
 │   ├── policy/                          embedded OPA (rego/decision.rego)
 │   ├── workflow/, activities/           Temporal workflows (pure orchestration) and side effects
 │   ├── provision/, gitops/, bootstrap/  tofu runner, request commits, cloud-init user-data
-│   ├── gates/{falcon,siem,oscap}        independent verification gates
+│   ├── gates/{falcon,siem,oscap,cve}    independent verification gates
 │   ├── integrations/                    Falcon, Splunk/Elastic, Vault SSH, Azure, vCenter, webhook
 │   ├── api/                             service layer, JSON API, portal (web/), OIDC and local accounts
 │   ├── store/                           memory and Postgres stores, embedded migrations

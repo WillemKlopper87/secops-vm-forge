@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/catalog"
+	"github.com/WillemKlopper87/secops-vm-forge/internal/imagereg"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/store"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/workflow"
@@ -392,6 +394,65 @@ type fleetRow struct {
 	CIS    string
 	Health *store.HostHealth
 	Scan   *scanView
+	Image  *imageView
+}
+
+// imageOldAfter matches the 90-day deprecation Packer sets on each AMI: a VM
+// on an image this old has missed every rebuild since.
+const imageOldAfter = 90 * 24 * time.Hour
+
+// imageView is the image a VM was built from, as the fleet view shows it.
+type imageView struct {
+	Version string
+	BuiltAt time.Time
+	AgeDays int
+	Old     bool   // older than imageOldAfter
+	Newer   string // version of a newer registered image for the same distro and target, if any
+}
+
+// fleetImages looks up each VM's image and whether a newer one exists. VMs
+// made before schema v8 (no image ref) or on an unregistered image get none.
+func (s *Server) fleetImages(ctx context.Context, recs []store.Record) (map[string]*imageView, error) {
+	lookup, ok := s.Images.(imagereg.Lookup)
+	if !ok {
+		return nil, nil
+	}
+	var refs []string
+	for _, r := range recs {
+		if r.ImageRef != "" && !slices.Contains(refs, r.ImageRef) {
+			refs = append(refs, r.ImageRef)
+		}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	imgs, err := lookup.ByRefs(ctx, refs)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	latest := map[[2]string]imagereg.Image{}
+	out := map[string]*imageView{}
+	for ref, img := range imgs {
+		key := [2]string{img.Distro, img.Target}
+		l, seen := latest[key]
+		if !seen {
+			switch l, err = s.Images.Latest(ctx, img.Distro, img.Target); {
+			case errors.Is(err, imagereg.ErrNoImage):
+				l = imagereg.Image{}
+			case err != nil:
+				return nil, err
+			}
+			latest[key] = l
+		}
+		v := &imageView{Version: img.Version, BuiltAt: img.BuiltAt,
+			AgeDays: int(now.Sub(img.BuiltAt).Hours() / 24), Old: now.Sub(img.BuiltAt) > imageOldAfter}
+		if l.Ref != "" && l.Ref != ref && l.BuiltAt.After(img.BuiltAt) {
+			v.Newer = l.Version
+		}
+		out[ref] = v
+	}
+	return out, nil
 }
 
 // scanStaleAfter: weekly timer + up to 3 h random delay + catch-up margin.
@@ -402,6 +463,9 @@ type scanView struct {
 	store.HostCompliance
 	Stale bool // no report for longer than scanStaleAfter
 }
+
+// RebootNeeded: the last report said installed updates wait for a reboot.
+func (v *scanView) RebootNeeded() bool { return v.RebootRequired != nil && *v.RebootRequired }
 
 func newScanView(c store.HostCompliance, now time.Time) *scanView {
 	return &scanView{HostCompliance: c, Stale: now.Sub(c.ScannedAt) > scanStaleAfter}
@@ -428,9 +492,14 @@ func (s *Server) pageFleet(w http.ResponseWriter, r *http.Request, id Identity) 
 		s.renderErr(w, r, id, err)
 		return
 	}
+	images, err := s.fleetImages(r.Context(), recs)
+	if err != nil {
+		s.renderErr(w, r, id, err)
+		return
+	}
 	var out []fleetRow
 	for _, rec := range recs {
-		fr := fleetRow{row: row{Record: rec}}
+		fr := fleetRow{row: row{Record: rec}, Image: images[rec.ImageRef]}
 		if h, ok := health[rec.RequestID]; ok {
 			fr.Health = &h
 		}

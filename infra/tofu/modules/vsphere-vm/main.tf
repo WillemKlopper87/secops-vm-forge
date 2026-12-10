@@ -74,7 +74,7 @@ resource "vsphere_virtual_machine" "vm" {
   memory           = tonumber(local.size[1]) * 1024
   guest_id         = data.vsphere_virtual_machine.template.guest_id
   firmware         = data.vsphere_virtual_machine.template.firmware
-  annotation       = "Forge ${var.tags["forge-request-id"]} owner=${var.tags["forge-owner"]}"
+  annotation       = trimspace("Forge ${var.tags["forge-request-id"]} owner=${var.tags["forge-owner"]} ${lookup(var.tags, "forge-cost-center", "") == "" ? "" : "cost-center=${lookup(var.tags, "forge-cost-center", "")}"}")
 
   network_interface {
     network_id   = data.vsphere_network.net.id

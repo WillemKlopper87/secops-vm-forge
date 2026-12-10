@@ -109,6 +109,7 @@ func (s *Server) Submit(ctx context.Context, id Identity, spec manifest.Spec) (s
 		rec := store.Record{
 			RequestID: reqID, Owner: id.Email, Team: id.Team, Hostname: spec.Hostname, Role: spec.Role,
 			Tier: res.Metadata.ApprovalTier, VCPU: s.Catalog.Profile(spec.ComputeProfile).VCPU, CreatedAt: s.now(),
+			ImageRef: res.Resolution.ImageRef,
 		}
 		if rec.Tier == manifest.TierSecurityReview {
 			err = s.Store.Create(ctx, rec)

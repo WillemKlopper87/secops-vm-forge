@@ -60,6 +60,9 @@ type ComplianceReport struct {
 	Excepted      int       `json:"excepted"`
 	Failed        []string  `json:"failed"`
 	Reason        string    `json:"reason,omitempty"`
+	// RebootRequired: installed updates wait for a reboot. Omitted by
+	// agents that predate it or could not tell.
+	RebootRequired *bool `json:"rebootRequired,omitempty"`
 }
 
 func reportGrant(requestID string) ReportGrant {
@@ -152,6 +155,7 @@ func (s *Server) compliance(w http.ResponseWriter, r *http.Request) {
 		RequestID: id, ScannedAt: rep.ScannedAt.UTC(), ReceivedAt: now, Result: rep.Result,
 		Percent: rep.Percent, Passed: rep.Passed, Evaluated: rep.Evaluated,
 		NotApplicable: rep.NotApplicable, Excepted: rep.Excepted, Failed: rep.Failed, Reason: rep.Reason,
+		RebootRequired: rep.RebootRequired,
 	})
 	switch {
 	case errors.Is(err, store.ErrStaleReport):

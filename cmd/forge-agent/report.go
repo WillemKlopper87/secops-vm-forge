@@ -109,15 +109,16 @@ func saveReportURL(base string, g reportGrant, path string) error {
 
 // complianceReport mirrors api.ComplianceReport.
 type complianceReport struct {
-	ScannedAt     time.Time `json:"scannedAt"`
-	Result        string    `json:"result"`
-	Percent       float64   `json:"percent"`
-	Passed        int       `json:"passed"`
-	Evaluated     int       `json:"evaluated"`
-	NotApplicable int       `json:"notApplicable"`
-	Excepted      int       `json:"excepted"`
-	Failed        []string  `json:"failed"`
-	Reason        string    `json:"reason,omitempty"`
+	ScannedAt      time.Time `json:"scannedAt"`
+	Result         string    `json:"result"`
+	Percent        float64   `json:"percent"`
+	Passed         int       `json:"passed"`
+	Evaluated      int       `json:"evaluated"`
+	NotApplicable  int       `json:"notApplicable"`
+	Excepted       int       `json:"excepted"`
+	Failed         []string  `json:"failed"`
+	Reason         string    `json:"reason,omitempty"`
+	RebootRequired *bool     `json:"rebootRequired,omitempty"`
 }
 
 // errReportGone: forge-api no longer accepts reports for this VM.

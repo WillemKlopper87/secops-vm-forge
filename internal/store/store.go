@@ -40,6 +40,7 @@ type Record struct {
 	EndReason string    `json:"endReason,omitempty"` // why it became inactive
 	ReadyAt   time.Time `json:"readyAt,omitzero"`    // handed over; health checks start
 	Stopped   bool      `json:"stopped,omitempty"`   // powered off by the lease workflow
+	ImageRef  string    `json:"imageRef,omitempty"`  // image the VM was built from ("" before schema v8)
 }
 
 // HostHealth is the latest fleet health check for a handed-over VM.

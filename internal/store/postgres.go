@@ -97,12 +97,12 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 	return nil
 }
 
-const recordCols = `request_id, owner, team, hostname, role, tier, vcpu, created_at, active, end_reason, ready_at, stopped`
+const recordCols = `request_id, owner, team, hostname, role, tier, vcpu, created_at, active, end_reason, ready_at, stopped, image_ref`
 
 func scanRecord(row pgx.Row) (Record, error) {
 	var r Record
 	var ready *time.Time
-	err := row.Scan(&r.RequestID, &r.Owner, &r.Team, &r.Hostname, &r.Role, &r.Tier, &r.VCPU, &r.CreatedAt, &r.Active, &r.EndReason, &ready, &r.Stopped)
+	err := row.Scan(&r.RequestID, &r.Owner, &r.Team, &r.Hostname, &r.Role, &r.Tier, &r.VCPU, &r.CreatedAt, &r.Active, &r.EndReason, &ready, &r.Stopped, &r.ImageRef)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -222,9 +222,9 @@ type execer interface {
 }
 
 func (p *Postgres) insert(ctx context.Context, db execer, r Record) error {
-	_, err := db.Exec(ctx, `INSERT INTO requests (request_id, owner, team, hostname, role, tier, vcpu, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		r.RequestID, r.Owner, r.Team, r.Hostname, r.Role, r.Tier, r.VCPU, r.CreatedAt)
+	_, err := db.Exec(ctx, `INSERT INTO requests (request_id, owner, team, hostname, role, tier, vcpu, created_at, image_ref)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		r.RequestID, r.Owner, r.Team, r.Hostname, r.Role, r.Tier, r.VCPU, r.CreatedAt, r.ImageRef)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "requests_active_hostname" {
 		return ErrHostnameTaken
@@ -362,22 +362,47 @@ func (p *Postgres) AuditLog(ctx context.Context, id string) ([]AuditEvent, error
 func (p *Postgres) Latest(ctx context.Context, distro, target string) (imagereg.Image, error) {
 	var i imagereg.Image
 	err := p.Pool.QueryRow(ctx, `SELECT ref, distro, target, version, built_at, oscap_score::float8, oscap_evaluated,
-		ssg_version, build_run_id, source_image FROM images
+		ssg_version, build_run_id, source_image, sbom_sha256, cve_excepted, cve_unfixed FROM images
 		WHERE distro = $1 AND target = $2 AND NOT deprecated ORDER BY built_at DESC LIMIT 1`, distro, target).
-		Scan(&i.Ref, &i.Distro, &i.Target, &i.Version, &i.BuiltAt, &i.OSCAPScore, &i.OSCAPEvaluated, &i.SSGVersion, &i.BuildRunID, &i.SourceImage)
+		Scan(&i.Ref, &i.Distro, &i.Target, &i.Version, &i.BuiltAt, &i.OSCAPScore, &i.OSCAPEvaluated, &i.SSGVersion, &i.BuildRunID, &i.SourceImage,
+			&i.SBOMSHA256, &i.CVEExcepted, &i.CVEUnfixed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return i, fmt.Errorf("%w: %s on %s", imagereg.ErrNoImage, distro, target)
 	}
 	return i, err
 }
 
+// ByRefs returns the registered images with these refs, deprecated ones
+// included (a running VM's image may since have been deprecated).
+func (p *Postgres) ByRefs(ctx context.Context, refs []string) (map[string]imagereg.Image, error) {
+	rows, err := p.Pool.Query(ctx, `SELECT ref, distro, target, version, built_at, oscap_score::float8, oscap_evaluated,
+		ssg_version, build_run_id, source_image, deprecated, sbom_sha256, cve_excepted, cve_unfixed FROM images WHERE ref = ANY($1)`, refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]imagereg.Image{}
+	for rows.Next() {
+		var i imagereg.Image
+		if err := rows.Scan(&i.Ref, &i.Distro, &i.Target, &i.Version, &i.BuiltAt, &i.OSCAPScore, &i.OSCAPEvaluated,
+			&i.SSGVersion, &i.BuildRunID, &i.SourceImage, &i.Deprecated, &i.SBOMSHA256, &i.CVEExcepted, &i.CVEUnfixed); err != nil {
+			return nil, err
+		}
+		i.BuiltAt = i.BuiltAt.UTC()
+		out[i.Ref] = i
+	}
+	return out, rows.Err()
+}
+
 // ImportImage adds i unless an image with the same ref is already registered,
 // and reports whether it was added. Used to load a reviewed images.yaml.
 func (p *Postgres) ImportImage(ctx context.Context, i imagereg.Image) (bool, error) {
 	tag, err := p.Pool.Exec(ctx, `INSERT INTO images (ref, distro, target, version, built_at, oscap_score, oscap_evaluated,
-		ssg_version, build_run_id, source_image, deprecated) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		ssg_version, build_run_id, source_image, deprecated, sbom_sha256, cve_excepted, cve_unfixed)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 		ON CONFLICT (ref) DO NOTHING`,
-		i.Ref, i.Distro, i.Target, i.Version, i.BuiltAt, i.OSCAPScore, i.OSCAPEvaluated, i.SSGVersion, i.BuildRunID, i.SourceImage, i.Deprecated)
+		i.Ref, i.Distro, i.Target, i.Version, i.BuiltAt, i.OSCAPScore, i.OSCAPEvaluated, i.SSGVersion, i.BuildRunID, i.SourceImage, i.Deprecated,
+		i.SBOMSHA256, i.CVEExcepted, i.CVEUnfixed)
 	if err != nil {
 		return false, err
 	}
@@ -386,8 +411,9 @@ func (p *Postgres) ImportImage(ctx context.Context, i imagereg.Image) (bool, err
 
 func (p *Postgres) RegisterImage(ctx context.Context, i imagereg.Image) error {
 	_, err := p.Pool.Exec(ctx, `INSERT INTO images (ref, distro, target, version, built_at, oscap_score, oscap_evaluated,
-		ssg_version, build_run_id, source_image) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		i.Ref, i.Distro, i.Target, i.Version, i.BuiltAt, i.OSCAPScore, i.OSCAPEvaluated, i.SSGVersion, i.BuildRunID, i.SourceImage)
+		ssg_version, build_run_id, source_image, sbom_sha256, cve_excepted, cve_unfixed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		i.Ref, i.Distro, i.Target, i.Version, i.BuiltAt, i.OSCAPScore, i.OSCAPEvaluated, i.SSGVersion, i.BuildRunID, i.SourceImage,
+		i.SBOMSHA256, i.CVEExcepted, i.CVEUnfixed)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return fmt.Errorf("image %s already registered", i.Ref)

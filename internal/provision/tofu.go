@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/WillemKlopper87/secops-vm-forge/internal/activities"
 	"github.com/WillemKlopper87/secops-vm-forge/internal/manifest"
@@ -143,6 +144,17 @@ variable "power_state" { type = string }
 output "vm" { value = module.vm }
 `, r.Metadata.RequestID, tc.Backend.Type, prov, filepath.ToSlash(modPath))
 
+	tags := map[string]string{
+		"forge-request-id": r.Metadata.RequestID,
+		"forge-owner":      r.Metadata.Owner,
+		"forge-role":       r.Spec.Role,
+		"forge-image":      r.Resolution.ImageVersion,
+		"forge-lease-end":  r.Resolution.LeaseExpiresAt.Format("2006-01-02"),
+	}
+	// Cost reporting in each cloud groups spend by this tag.
+	if cc := tagValue(r.Spec.CostCenter); cc != "" {
+		tags["forge-cost-center"] = cc
+	}
 	vars := map[string]any{
 		"hostname":      r.Spec.Hostname,
 		"image_ref":     r.Resolution.ImageRef,
@@ -150,13 +162,7 @@ output "vm" { value = module.vm }
 		"access_mode":   st.AccessMode,
 		"power_state":   st.PowerState,
 		"target":        tc.Module,
-		"tags": map[string]string{
-			"forge-request-id": r.Metadata.RequestID,
-			"forge-owner":      r.Metadata.Owner,
-			"forge-role":       r.Spec.Role,
-			"forge-image":      r.Resolution.ImageVersion,
-			"forge-lease-end":  r.Resolution.LeaseExpiresAt.Format("2006-01-02"),
-		},
+		"tags":          tags,
 	}
 	varsJSON, err := json.MarshalIndent(vars, "", "  ")
 	if err != nil {
@@ -299,4 +305,19 @@ func tail(s string, n int) string {
 		return "…" + s[len(s)-n:]
 	}
 	return s
+}
+
+// tagValue makes a requester's reference safe as a tag value in AWS, Azure
+// and vSphere: AWS accepts letters, digits, spaces and _ . : / = + - @ only,
+// so anything else (the manifest also allows #) becomes "-".
+func tagValue(v string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		case strings.ContainsRune("_.:/=+-@", r):
+			return r
+		}
+		return '-'
+	}, strings.TrimSpace(v))
 }

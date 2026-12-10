@@ -33,6 +33,11 @@ type HostCompliance struct {
 	Failed        []string  `json:"failed"`
 	Reason        string    `json:"reason,omitempty"`
 	DriftSince    time.Time `json:"driftSince,omitzero"` // first scan of the current drift
+	// RebootRequired: updates are installed but need a reboot to take
+	// effect (nil when the agent did not say). RebootRequiredSince is the
+	// first scan of the current run of reports saying so.
+	RebootRequired      *bool     `json:"rebootRequired,omitempty"`
+	RebootRequiredSince time.Time `json:"rebootRequiredSince,omitzero"`
 }
 
 // ComplianceStore keeps the latest report per VM and the hash of the secret
@@ -98,6 +103,14 @@ func (m *Memory) RecordCompliance(_ context.Context, c HostCompliance) (bool, er
 	default:
 		c.DriftSince = c.ScannedAt
 	}
+	switch {
+	case c.RebootRequired == nil || !*c.RebootRequired:
+		c.RebootRequiredSince = time.Time{}
+	case seen && prev.RebootRequired != nil && *prev.RebootRequired:
+		c.RebootRequiredSince = prev.RebootRequiredSince
+	default:
+		c.RebootRequiredSince = c.ScannedAt
+	}
 	m.compliance[c.RequestID] = c
 	return (seen && prev.Result != c.Result) || (!seen && c.Result == "drift"), nil
 }
@@ -150,20 +163,24 @@ func (p *Postgres) RecordCompliance(ctx context.Context, c HostCompliance) (bool
 	err := p.Pool.QueryRow(ctx, `
 		WITH prev AS (SELECT result FROM host_compliance WHERE request_id = $1)
 		INSERT INTO host_compliance (request_id, scanned_at, received_at, result, percent, passed,
-			evaluated, not_applicable, excepted, failed, reason, drift_since)
+			evaluated, not_applicable, excepted, failed, reason, drift_since, reboot_required, reboot_required_since)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-			CASE WHEN $4 = 'drift' THEN $2::timestamptz END)
+			CASE WHEN $4 = 'drift' THEN $2::timestamptz END, $12::boolean,
+			CASE WHEN $12::boolean THEN $2::timestamptz END)
 		ON CONFLICT (request_id) DO UPDATE SET
 			scanned_at = EXCLUDED.scanned_at, received_at = EXCLUDED.received_at, result = EXCLUDED.result,
 			percent = EXCLUDED.percent, passed = EXCLUDED.passed, evaluated = EXCLUDED.evaluated,
 			not_applicable = EXCLUDED.not_applicable, excepted = EXCLUDED.excepted,
 			failed = EXCLUDED.failed, reason = EXCLUDED.reason,
 			drift_since = CASE WHEN EXCLUDED.result = 'drift'
-			                   THEN COALESCE(host_compliance.drift_since, EXCLUDED.scanned_at) END
+			                   THEN COALESCE(host_compliance.drift_since, EXCLUDED.scanned_at) END,
+			reboot_required = EXCLUDED.reboot_required,
+			reboot_required_since = CASE WHEN EXCLUDED.reboot_required
+			                   THEN COALESCE(host_compliance.reboot_required_since, EXCLUDED.scanned_at) END
 		WHERE host_compliance.scanned_at < EXCLUDED.scanned_at
 		RETURNING (SELECT result FROM prev)`,
 		c.RequestID, c.ScannedAt, c.ReceivedAt, c.Result, c.Percent, c.Passed,
-		c.Evaluated, c.NotApplicable, c.Excepted, failed, c.Reason).Scan(&prev)
+		c.Evaluated, c.NotApplicable, c.Excepted, failed, c.Reason, c.RebootRequired).Scan(&prev)
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.As(err, &pgErr) && pgErr.Code == "23503":
@@ -178,7 +195,7 @@ func (p *Postgres) RecordCompliance(ctx context.Context, c HostCompliance) (bool
 
 func (p *Postgres) Compliance(ctx context.Context, ids []string) (map[string]HostCompliance, error) {
 	rows, err := p.Pool.Query(ctx, `SELECT request_id, scanned_at, received_at, result, percent, passed,
-			evaluated, not_applicable, excepted, failed, reason, drift_since
+			evaluated, not_applicable, excepted, failed, reason, drift_since, reboot_required, reboot_required_since
 		FROM host_compliance WHERE request_id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
@@ -187,14 +204,18 @@ func (p *Postgres) Compliance(ctx context.Context, ids []string) (map[string]Hos
 	out := map[string]HostCompliance{}
 	for rows.Next() {
 		var c HostCompliance
-		var drift *time.Time
+		var drift, reboot *time.Time
 		if err := rows.Scan(&c.RequestID, &c.ScannedAt, &c.ReceivedAt, &c.Result, &c.Percent, &c.Passed,
-			&c.Evaluated, &c.NotApplicable, &c.Excepted, &c.Failed, &c.Reason, &drift); err != nil {
+			&c.Evaluated, &c.NotApplicable, &c.Excepted, &c.Failed, &c.Reason, &drift,
+			&c.RebootRequired, &reboot); err != nil {
 			return nil, err
 		}
 		c.ScannedAt, c.ReceivedAt = c.ScannedAt.UTC(), c.ReceivedAt.UTC()
 		if drift != nil {
 			c.DriftSince = drift.UTC()
+		}
+		if reboot != nil {
+			c.RebootRequiredSince = reboot.UTC()
 		}
 		out[c.RequestID] = c
 	}

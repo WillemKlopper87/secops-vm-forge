@@ -24,7 +24,7 @@ ONLY="${1:-${ONLY:-}}"
 export IMAGE_VERSION="${IMAGE_VERSION:-$(default_version)}"
 export PKR_VAR_image_version="$IMAGE_VERSION"
 
-need go packer ansible-playbook ssh-keygen
+need go packer ansible-playbook ssh-keygen trivy
 mapfile -t SELECTED < <(builds "$ONLY")
 [ "${#SELECTED[@]}" -gt 0 ] || die "nothing to build"
 
@@ -88,12 +88,13 @@ for line in "${SELECTED[@]}"; do
     unset PKR_VAR_vsphere_build_ssh_key_file PKR_VAR_vsphere_build_ssh_pubkey
   fi
 
-  # Keep the evidence (ARF, report, gate score, remediation playbook) per
-  # build, pass or fail: it is the audit record for this image version.
+  # Keep the evidence (ARF, report, gate scores, remediation playbook, SBOM
+  # and CVE report) per build, pass or fail: it is the audit record for this
+  # image version.
   ev="build/evidence/$src-$IMAGE_VERSION"
   if [ -z "$DRY_RUN" ]; then
     mkdir -p "$ev"
-    for f in arf.xml report.html gate.json cis-remediation.yml; do
+    for f in arf.xml report.html gate.json cis-remediation.yml sbom.cdx.json vulns.json cve-gate.json; do
       [ -f "build/$src/$f" ] && cp "build/$src/$f" "$ev/"
     done
     [ -f build/packer-manifest.json ] && cp build/packer-manifest.json "$ev/"

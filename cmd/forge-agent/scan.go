@@ -39,7 +39,9 @@ func cmdScan(args []string) error {
 	report := fs.String("report", "/etc/forge/report.json", "report secret and URL (from the callback)")
 	fs.Parse(args)
 	return runScan(scanConfig{Request: *req, Dir: *dir, OSCAP: *bin, MaxRuleLines: *maxRules,
-		Report: *report, HTTP: &http.Client{Timeout: time.Minute}, RetryDelay: 30 * time.Second},
+		Report: *report, HTTP: &http.Client{Timeout: time.Minute}, RetryDelay: 30 * time.Second,
+		RebootFlag: "/var/run/reboot-required", DebianMarker: "/etc/debian_version",
+		NeedsRestarting: "needs-restarting"},
 		execRun, sysLog, time.Now)
 }
 
@@ -51,6 +53,11 @@ type scanConfig struct {
 	Report       string       // report secret + URL file; reporting is skipped without a URL
 	HTTP         *http.Client // for the report to forge-api
 	RetryDelay   time.Duration
+	// RebootFlag is the file Debian-family systems create when an update
+	// needs a reboot; NeedsRestarting is the RHEL-family check (dnf-utils).
+	RebootFlag      string
+	DebianMarker    string // present on Debian-family hosts
+	NeedsRestarting string
 }
 
 // scanRequest is the part of /etc/forge/request.json the scan reads.
@@ -140,6 +147,10 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 	}
 	summary := fmt.Sprintf("result=%s percent=%.1f passed=%d failed=%d excepted=%d evaluated=%d notapplicable=%d new_failures=%d fixed=%d",
 		result, s.Percent, s.Passed, len(s.Failed), len(s.ExceptedFails), s.Evaluated, s.NotApplicable, len(newFails), len(fixed))
+	reboot := rebootRequired(c, run)
+	if reboot != nil {
+		summary += fmt.Sprintf(" reboot_required=%t", *reboot)
+	}
 	if s.Reason != "" {
 		summary += fmt.Sprintf(" reason=%q", s.Reason)
 	}
@@ -178,7 +189,7 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 	}
 	rep := complianceReport{ScannedAt: at, Result: result, Percent: s.Percent, Passed: s.Passed,
 		Evaluated: s.Evaluated, NotApplicable: s.NotApplicable, Excepted: len(s.ExceptedFails),
-		Failed: s.Failed, Reason: s.Reason}
+		Failed: s.Failed, Reason: s.Reason, RebootRequired: reboot}
 	switch err := postReport(c.HTTP, c.Report, rep, c.RetryDelay); {
 	case err == nil:
 		fmt.Println("forge-agent scan: reported to forge-api")
@@ -186,6 +197,36 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 		fmt.Println("forge-agent scan: no report grant; not reporting to forge-api")
 	default:
 		_ = log("warning", fmt.Sprintf("report=failed reason=%q", err.Error()))
+	}
+	return nil
+}
+
+// rebootRequired says whether installed updates (automatic security updates
+// included) wait for a reboot, or nil when this host cannot tell. Debian
+// family: the flag file exists. RHEL family: `needs-restarting -r` exits 1
+// when a reboot is needed and 0 when not.
+func rebootRequired(c scanConfig, run runFunc) *bool {
+	yes, no := true, false
+	if c.RebootFlag != "" {
+		if _, err := os.Stat(c.RebootFlag); err == nil {
+			return &yes
+		}
+	}
+	if c.DebianMarker != "" {
+		if _, err := os.Stat(c.DebianMarker); err == nil {
+			return &no
+		}
+	}
+	if c.NeedsRestarting == "" {
+		return nil
+	}
+	switch rc, err := run(c.NeedsRestarting, "-r"); {
+	case err != nil:
+		return nil
+	case rc == 1:
+		return &yes
+	case rc == 0:
+		return &no
 	}
 	return nil
 }

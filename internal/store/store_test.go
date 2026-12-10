@@ -28,7 +28,10 @@ func contract(t *testing.T, s Store, prefix string) {
 	}
 	must(s.Create(ctx, Record{RequestID: id(1), Owner: "a@x", Team: "pay", Hostname: host(1), Role: "developer", Tier: "auto-approved", VCPU: 4, CreatedAt: t0}))
 	must(s.Create(ctx, Record{RequestID: id(2), Owner: "a@x", Team: "pay", Hostname: host(2), Role: "server", Tier: "team-lead-review", VCPU: 2, CreatedAt: t0.Add(time.Minute)}))
-	must(s.Create(ctx, Record{RequestID: id(3), Owner: "b@x", Team: "data", Hostname: host(3), Role: "developer", Tier: "auto-approved", VCPU: 8, CreatedAt: t0.Add(2 * time.Minute)}))
+	must(s.Create(ctx, Record{RequestID: id(3), Owner: "b@x", Team: "data", Hostname: host(3), Role: "developer", Tier: "auto-approved", VCPU: 8, CreatedAt: t0.Add(2 * time.Minute), ImageRef: "ami-built-from"}))
+	if r, err := s.Get(ctx, id(3)); err != nil || r.ImageRef != "ami-built-from" {
+		t.Fatalf("image ref not kept: %+v %v", r, err)
+	}
 
 	if err := s.Create(ctx, Record{RequestID: id(9), Owner: "c@x", Hostname: host(1), Role: "developer", Tier: "x", VCPU: 1, CreatedAt: t0}); !errors.Is(err, ErrHostnameTaken) {
 		t.Fatalf("duplicate active hostname: %v", err)
@@ -196,6 +199,31 @@ func contract(t *testing.T, s Store, prefix string) {
 		t.Fatalf("compliance for unknown request: %v", err)
 	}
 
+	// Reboot needed: since-time kept while reports keep saying so, cleared
+	// when a report says no or does not say.
+	yes, no := true, false
+	reboot := func(at time.Duration, r *bool) HostCompliance {
+		t.Helper()
+		if _, err := s.RecordCompliance(ctx, HostCompliance{RequestID: id(3), ScannedAt: t0.Add(at), ReceivedAt: t0.Add(at),
+			Result: "pass", RebootRequired: r}); err != nil {
+			t.Fatal(err)
+		}
+		c, _ := s.Compliance(ctx, []string{id(3)})
+		return c[id(3)]
+	}
+	if got := reboot(28*24*time.Hour, &yes); got.RebootRequired == nil || !*got.RebootRequired || !got.RebootRequiredSince.Equal(t0.Add(28*24*time.Hour)) {
+		t.Fatalf("first reboot report = %+v", got)
+	}
+	if got := reboot(35*24*time.Hour, &yes); !got.RebootRequiredSince.Equal(t0.Add(28 * 24 * time.Hour)) {
+		t.Fatalf("reboot still needed = %+v", got)
+	}
+	if got := reboot(42*24*time.Hour, &no); got.RebootRequired == nil || *got.RebootRequired || !got.RebootRequiredSince.IsZero() {
+		t.Fatalf("after reboot = %+v", got)
+	}
+	if got := reboot(49*24*time.Hour, nil); got.RebootRequired != nil || !got.RebootRequiredSince.IsZero() {
+		t.Fatalf("agent did not say = %+v", got)
+	}
+
 	// Quota re-check is atomic: 10 concurrent creations, room for exactly 2.
 	var qwg sync.WaitGroup
 	okCount := make(chan bool, 10)
@@ -296,6 +324,9 @@ func TestPostgresContract(t *testing.T) {
 	}
 	if got, err := p.Latest(ctx, "rocky-9", "aws-eu-west-1"); err != nil || got.Ref != "ami-2" || got.OSCAPScore != 99.1 {
 		t.Fatalf("latest = %+v %v", got, err)
+	}
+	if got, err := p.ByRefs(ctx, []string{"ami-1", "ami-3", "ami-nope"}); err != nil || len(got) != 2 || got["ami-1"].Version != "1" {
+		t.Fatalf("by refs = %+v %v", got, err)
 	}
 	if _, err := p.Latest(ctx, "ubuntu-24.04", "aws-eu-west-1"); !errors.Is(err, imagereg.ErrNoImage) {
 		t.Fatalf("missing image: %v", err)

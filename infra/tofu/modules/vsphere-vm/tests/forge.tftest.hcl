@@ -38,6 +38,23 @@ run "quarantined_running" {
     condition     = vsphere_virtual_machine.vm.network_interface[0].network_id == data.vsphere_network.net.id
     error_message = "The VM's NIC is not on the selected port group."
   }
+  assert {
+    condition     = vsphere_virtual_machine.vm.annotation == "Forge req-1 owner=alice"
+    error_message = "Without a cost center the annotation names only the request and owner."
+  }
+}
+
+run "cost_center_in_annotation" {
+  command = plan
+  variables {
+    access_mode = "quarantine"
+    power_state = "running"
+    tags        = { forge-request-id = "req-1", forge-owner = "alice", forge-cost-center = "CC-4410" }
+  }
+  assert {
+    condition     = vsphere_virtual_machine.vm.annotation == "Forge req-1 owner=alice cost-center=CC-4410"
+    error_message = "vSphere has no cloud tags, so the cost center must be in the annotation."
+  }
 }
 
 run "released_stopped" {

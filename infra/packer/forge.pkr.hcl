@@ -8,6 +8,8 @@
 #   5 agents         auditd rules, rsyslog->SIEM, Falcon (no AID), osquery, forge-agent, SSH CA
 #   6 scan           OpenSCAP scan -> ARF
 #   7 gate           forge-imagereg gate: any failure = no image
+#   7b CVE gate      package inventory copied off the VM -> Trivy SBOM + scan on the
+#                    build host -> forge-imagereg cvegate (fixable Critical/High = no image)
 #   8 seal           strip identity, assert no Falcon AID (Azure: waagent deprovision)
 #
 # Secrets come from the environment, never variables in files:
@@ -651,6 +653,29 @@ build {
   provisioner "shell-local" {
     inline = [
       "${local.imagereg} gate -catalog ${local.repo}/catalog/catalog.yaml -distro ${local.builds[source.name].distro} -arf ${local.build_dir}/${source.name}/arf.xml -json ${local.build_dir}/${source.name}/gate.json",
+    ]
+  }
+
+  # 7b. SBOM and CVE gate. Only the package database and OS release files
+  # leave the VM (no scanner is installed on the image); Trivy and the gate
+  # run on the build host, and a failure aborts the build like step 7.
+  provisioner "shell" {
+    inline = [
+      "sudo tar -C / --dereference --ignore-failed-read -czf /tmp/forge-pkgdb.tgz etc/os-release usr/lib/os-release etc/redhat-release etc/system-release etc/debian_version etc/lsb-release var/lib/dpkg/status var/lib/rpm usr/lib/sysimage/rpm 2>/dev/null",
+      "sudo chown \"$(id -u)\" /tmp/forge-pkgdb.tgz",
+    ]
+  }
+  provisioner "file" {
+    direction   = "download"
+    source      = "/tmp/forge-pkgdb.tgz"
+    destination = "${local.build_dir}/${source.name}/pkgdb.tgz"
+  }
+  provisioner "shell" {
+    inline = ["rm -f /tmp/forge-pkgdb.tgz"]
+  }
+  provisioner "shell-local" {
+    inline = [
+      "${local.repo}/scripts/image-cve-scan.sh ${local.builds[source.name].distro} ${local.build_dir}/${source.name}",
     ]
   }
 

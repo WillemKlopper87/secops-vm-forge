@@ -311,7 +311,7 @@ check_online() {
     if [ -n "$tok" ]; then
       v=$(printf 'header = "X-Vault-Token: %s"\n' "$tok" | curl -sS --max-time 15 --config - \
             -X POST --data "{\"paths\":[\"$mount/sign/$role\"]}" "${url%/}/v1/sys/capabilities-self" 2>/dev/null || true)
-      if echo "$v" | grep -q '"update"'; then pass "Vault token may sign with $mount/roles/$role"
+      if [[ "$v" == *'"update"'* ]]; then pass "Vault token may sign with $mount/roles/$role"
       else fail "Vault token cannot sign with $mount/sign/$role (attach policy forge-ssh-signer)"; fi
     else
       skip "Vault token check: no VAULT_TOKEN"
@@ -326,7 +326,7 @@ check_online() {
     if placeholder "$url"; then skip "IdP: no FORGE_OIDC_ISSUER"
     else
       v=$(curl -sS --max-time 15 "${url%/}/.well-known/openid-configuration" 2>/dev/null || true)
-      if echo "$v" | grep -q "\"issuer\":\"${url%/}"; then pass "IdP discovery document found for $url"
+      if [[ "$v" == *"\"issuer\":\"${url%/}"* ]]; then pass "IdP discovery document found for $url"
       else fail "IdP discovery failed for $url"; fi
     fi
   fi

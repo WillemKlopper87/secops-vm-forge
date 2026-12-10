@@ -170,3 +170,42 @@ func TestPowerControllerUsedWhereProviderCannot(t *testing.T) {
 		t.Fatalf("provider mismatch: %v", err)
 	}
 }
+
+func TestCostCenterBecomesATag(t *testing.T) {
+	self, _ := os.Executable()
+	t.Setenv("FORGE_FAKE_TOFU", filepath.Join(t.TempDir(), "calls.log"))
+	tf := &Tofu{
+		Binary: self, ModulesDir: t.TempDir(), WorkRoot: t.TempDir(),
+		Targets: map[string]TargetConfig{"aws-eu-west-1": {Provider: "aws",
+			Module:  map[string]any{"region": "eu-west-1"},
+			Backend: Backend{Type: "s3", Config: map[string]string{"bucket": "b", "region": "eu-west-1"}}}},
+	}
+	tagsOf := func(r manifest.Resolved) map[string]string {
+		t.Helper()
+		if _, err := tf.Apply(context.Background(), r, nil); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(tf.WorkRoot, r.Metadata.RequestID, "forge.auto.tfvars.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct{ Tags map[string]string }
+		if err := json.Unmarshal(b, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Tags
+	}
+
+	r := resolved(t)
+	r.Spec.CostCenter = "CC#4410/eng"
+	if got := tagsOf(r)["forge-cost-center"]; got != "CC-4410/eng" {
+		t.Fatalf("forge-cost-center = %q, want CC-4410/eng (# is not a valid AWS tag character)", got)
+	}
+
+	r = resolved(t)
+	r.Metadata.RequestID = "req-20261125-nocc01"
+	r.Spec.CostCenter = ""
+	if _, ok := tagsOf(r)["forge-cost-center"]; ok {
+		t.Fatal("no cost center was given, so there should be no forge-cost-center tag")
+	}
+}
