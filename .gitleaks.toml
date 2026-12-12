@@ -1,0 +1,8 @@
+# Extends the default gitleaks rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures"
+regexTarget = "match"
+regexes = ['''vm-generated-secret-0123456789abcdef0123456789''']

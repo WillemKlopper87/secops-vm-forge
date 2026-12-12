@@ -1,4 +1,4 @@
-.PHONY: build test vet vuln tailor image-lint image-validate check image image-factory image-register \
+.PHONY: build test vet vuln staticcheck gosec secrets tailor image-lint image-validate check image image-factory image-register \
 	bundle catalog-check builds vault-ssh-ca siem-check preflight baseline-pdf run-temporal run-worker run-api demo
 
 BIN := bin
@@ -19,7 +19,17 @@ vet:
 	go vet ./...
 
 vuln:
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	scripts/security-scan.sh vuln
+
+staticcheck:
+	scripts/security-scan.sh staticcheck
+
+# Report-only until the findings are triaged: see scripts/security-scan.sh.
+gosec:
+	scripts/security-scan.sh gosec
+
+secrets:
+	scripts/security-scan.sh secrets
 
 # ---- Image factory (Phase 1) ----------------------------------------------
 

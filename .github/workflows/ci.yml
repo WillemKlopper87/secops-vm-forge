@@ -1,6 +1,7 @@
 # Runs scripts/check.sh (go test, tailoring drift, yamllint/ansible-lint,
 # shellcheck) plus go vet on every push and pull request to main.
-# Skipped here: govulncheck (unpinned @latest), packer and OpenTofu checks.
+# A second job runs govulncheck, staticcheck, gosec (report-only), gitleaks and
+# Trivy, all pinned. Skipped here: packer and OpenTofu checks.
 name: ci
 
 on:
@@ -32,3 +33,21 @@ jobs:
           SKIP_TOFU: "1"
           SKIP_PACKER: "1"
           SKIP_VULN: "1"
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+      - run: scripts/security-scan.sh vuln
+      - run: scripts/security-scan.sh staticcheck
+      - run: scripts/security-scan.sh gosec
+      - run: scripts/security-scan.sh secrets
+      - run: scripts/install-trivy.sh
+      - name: Trivy filesystem scan (dependencies and IaC misconfiguration)
+        run: build/bin/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs build .
