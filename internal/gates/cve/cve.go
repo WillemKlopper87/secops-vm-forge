@@ -105,7 +105,7 @@ var cveIDRe = regexp.MustCompile(`^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx
 // catalog/cve-exceptions.yaml). now is used to refuse expiry dates more than
 // MaxExceptionDays ahead; expired entries load (and simply stop applying).
 func LoadExceptions(path string, now time.Time) ([]Exception, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return nil, err
 	}

@@ -94,7 +94,7 @@ func (c *Client) action(ctx context.Context, id, action string) error {
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	resp.Body.Close() // #nosec G104 -- best-effort close of read-only handle
 	switch resp.StatusCode {
 	case http.StatusOK:
 		return nil

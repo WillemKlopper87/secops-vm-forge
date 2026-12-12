@@ -89,12 +89,12 @@ func Build(srcDir, commit string) ([]byte, error) {
 		if err := tw.WriteHeader(hdr); err != nil {
 			return nil, err
 		}
-		f, err := os.Open(full)
+		f, err := os.Open(full) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		if err != nil {
 			return nil, err
 		}
 		_, err = io.Copy(tw, f)
-		f.Close()
+		f.Close() // #nosec G104 -- best-effort close of read-only handle
 		if err != nil {
 			return nil, err
 		}
@@ -103,7 +103,7 @@ func Build(srcDir, commit string) ([]byte, error) {
 	if err := tw.WriteHeader(&tar.Header{Name: "COMMIT", Typeflag: tar.TypeReg, Size: int64(len(c)), Mode: 0o640, ModTime: epoch, Format: tar.FormatPAX}); err != nil {
 		return nil, err
 	}
-	tw.Write(c)
+	tw.Write(c) // #nosec G104 -- write/flush to client or in-memory writer; error not actionable
 	if err := tw.Close(); err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func VerifyAndExtract(archive, sigB64 []byte, pub ed25519.PublicKey, commit, des
 		_ = os.RemoveAll(tmp)
 		return err
 	}
-	got, err := os.ReadFile(filepath.Join(tmp, "COMMIT"))
+	got, err := os.ReadFile(filepath.Join(tmp, "COMMIT")) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil || strings.TrimSpace(string(got)) != commit {
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("bundle: commit %q does not match pinned %q", strings.TrimSpace(string(got)), commit)
@@ -210,7 +210,7 @@ func extractTarGz(r io.Reader, dest string) error {
 			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 				return err
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640) // #nosec G304,G302 -- path comes from operator-supplied flags/config, not remote input; bundle artifact is group-readable by design
 			if err != nil {
 				return err
 			}

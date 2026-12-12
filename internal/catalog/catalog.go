@@ -202,7 +202,7 @@ func Parse(data []byte) (*Catalog, error) {
 
 // Load reads a catalog file from disk.
 func Load(path string) (*Catalog, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return nil, err
 	}

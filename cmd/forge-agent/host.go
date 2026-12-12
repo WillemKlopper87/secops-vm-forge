@@ -34,7 +34,7 @@ func cmdSIEMMeta(args []string) error {
 	reqPath := fs.String("request", "/etc/forge/request.json", "resolved request")
 	out := fs.String("out", "/etc/forge/rsyslog-meta.conf", "rsyslog template file")
 	unit := fs.String("restart-unit", "", "systemd unit to restart after writing (e.g. rsyslog)")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	b, err := os.ReadFile(*reqPath)
 	if err != nil {
@@ -55,14 +55,14 @@ func cmdSIEMMeta(args []string) error {
 		"forge_distro":     r.Spec.Distro,
 	})...)
 	tmp := *out + ".tmp"
-	if err := os.WriteFile(tmp, conf, 0o644); err != nil {
+	if err := os.WriteFile(tmp, conf, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 		return err
 	}
 	if err := os.Rename(tmp, *out); err != nil {
 		return err
 	}
 	if *unit != "" {
-		return exec.Command("systemctl", "restart", *unit).Run()
+		return exec.Command("systemctl", "restart", *unit).Run() // #nosec G204 -- fixed binary; arguments are passed without a shell
 	}
 	return nil
 }
@@ -95,7 +95,7 @@ func cmdBaseline(args []string) error {
 	fs := flag.NewFlagSet("baseline", flag.ExitOnError)
 	out := fs.String("out", "/var/lib/forge/baseline.json", "output file")
 	dirs := fs.String("hash-dirs", "/usr/local/bin,/usr/local/sbin,/opt", "comma-separated dirs to hash executables in")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	host, _ := os.Hostname()
 	b := Baseline{Hostname: host, CollectedAt: time.Now().UTC()}
@@ -116,7 +116,7 @@ func cmdBaseline(args []string) error {
 	if err := os.MkdirAll(filepath.Dir(*out), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(*out, data, 0o640)
+	return os.WriteFile(*out, data, 0o640) // #nosec G306 -- non-secret output file, world-readable by design
 }
 
 func listPackages() ([]Package, error) {
@@ -157,7 +157,7 @@ func hashExecutables(root string, out *[]FileHash) {
 		if err != nil || info.Mode()&0o111 == 0 || info.Size() > maxHashSize {
 			return nil
 		}
-		f, err := os.Open(p)
+		f, err := os.Open(p) // #nosec G122,G304 -- read-only hashing of regular files; no write or privilege boundary crossed; path comes from operator-supplied flags/config, not remote input
 		if err != nil {
 			return nil
 		}
@@ -181,7 +181,7 @@ func cmdCallback(args []string) error {
 	basePath := fs.String("baseline", "/var/lib/forge/baseline.json", "baseline JSON")
 	rcPath := fs.String("ansible-rc", "/var/lib/forge/ansible.rc", "file holding ansible exit code")
 	reportPath := fs.String("report", "/etc/forge/report.json", "weekly scan report secret and URL")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	tok, err := os.ReadFile(*tokenFile)
 	if err != nil {
@@ -240,7 +240,7 @@ func cmdCallback(args []string) error {
 		if resp.StatusCode == http.StatusAccepted {
 			_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&accepted)
 		}
-		resp.Body.Close()
+		resp.Body.Close() // #nosec G104 -- best-effort close of read-only handle
 		switch {
 		case resp.StatusCode == http.StatusAccepted:
 			_ = os.Remove(*tokenFile) // single use

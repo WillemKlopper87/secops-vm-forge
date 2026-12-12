@@ -8,7 +8,7 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- SHA-1 mandated by RFC 6238 TOTP (HMAC-SHA1); not used for collision resistance
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base32"
@@ -94,7 +94,7 @@ func VerifyPassword(hash, pw string) bool {
 		return false
 	}
 	hashSlots <- struct{}{}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
+	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want))) // #nosec G115 -- value is bounded and non-negative here, no overflow
 	<-hashSlots
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
@@ -116,7 +116,7 @@ func NewTOTPSecret() (string, error) {
 
 func totpCode(secret []byte, step int64) string {
 	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(step))
+	binary.BigEndian.PutUint64(msg[:], uint64(step)) // #nosec G115 -- value is bounded and non-negative here, no overflow
 	m := hmac.New(sha1.New, secret)
 	m.Write(msg[:])
 	sum := m.Sum(nil)

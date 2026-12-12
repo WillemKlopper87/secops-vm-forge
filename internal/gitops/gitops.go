@@ -26,7 +26,7 @@ type LocalGit struct {
 }
 
 func (g *LocalGit) git(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- fixed binary; arguments are passed without a shell
 	cmd.Dir = g.RepoDir
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -46,10 +46,10 @@ func (g *LocalGit) CommitRequest(ctx context.Context, r manifest.Resolved) (stri
 	}
 	rel := filepath.ToSlash(filepath.Join("requests", r.Metadata.RequestID+".yaml"))
 	abs := filepath.Join(g.RepoDir, rel)
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil { // #nosec G301 -- non-secret output directory, world-readable by design
 		return "", err
 	}
-	if err := os.WriteFile(abs, body, 0o644); err != nil {
+	if err := os.WriteFile(abs, body, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 		return "", err
 	}
 	if _, err := g.git(ctx, "add", "--", rel); err != nil {

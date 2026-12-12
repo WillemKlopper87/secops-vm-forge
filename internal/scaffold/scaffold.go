@@ -115,14 +115,14 @@ func Write(repo string, r Request, p Plan, addToCatalog bool) ([]string, error) 
 		changes[filepath.ToSlash(filepath.Join(rolesDir, r.RoleName(), rel))] = b
 	}
 	if addToCatalog {
-		cb, err := os.ReadFile(filepath.Join(repo, catalogPath))
+		cb, err := os.ReadFile(filepath.Join(repo, catalogPath)) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		if err != nil {
 			return nil, err
 		}
 		if changes[catalogPath], err = AddToCatalog(cb, r); err != nil {
 			return nil, err
 		}
-		pb, err := os.ReadFile(filepath.Join(repo, pinsPath))
+		pb, err := os.ReadFile(filepath.Join(repo, pinsPath)) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		if err != nil {
 			return nil, err
 		}
@@ -133,10 +133,10 @@ func Write(repo string, r Request, p Plan, addToCatalog bool) ([]string, error) 
 	var written []string
 	for rel, b := range changes {
 		full := filepath.Join(repo, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { // #nosec G301 -- non-secret output directory, world-readable by design
 			return written, err
 		}
-		if err := os.WriteFile(full, b, 0o644); err != nil {
+		if err := os.WriteFile(full, b, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 			return written, err
 		}
 		written = append(written, rel)
@@ -147,7 +147,7 @@ func Write(repo string, r Request, p Plan, addToCatalog bool) ([]string, error) 
 
 // LoadPlanFile reads a role's forge-plan.json.
 func LoadPlanFile(path string) (Request, Plan, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return Request{}, Plan{}, err
 	}

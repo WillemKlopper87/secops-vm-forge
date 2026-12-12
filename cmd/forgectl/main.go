@@ -81,7 +81,7 @@ func usage() {
 
 // readSpec accepts either a bare Spec or a full Request document.
 func readSpec(path string) (manifest.Spec, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return manifest.Spec{}, err
 	}
@@ -103,7 +103,7 @@ func fileFlag(fs *flag.FlagSet) *string { return fs.String("f", "", "request fil
 func cmdValidate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ExitOnError)
 	f := fileFlag(fs)
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	spec, err := readSpec(*f)
 	if err != nil {
 		return err
@@ -128,7 +128,7 @@ func cmdValidate(args []string) error {
 func cmdPreview(args []string) error {
 	fs := flag.NewFlagSet("preview", flag.ExitOnError)
 	f := fileFlag(fs)
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	spec, err := readSpec(*f)
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func cmdApply(args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ExitOnError)
 	f := fileFlag(fs)
 	wait := fs.Bool("wait", false, "follow progress until a terminal state")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	spec, err := readSpec(*f)
 	if err != nil {
 		return err
@@ -244,7 +244,7 @@ func cmdApprove(args []string) error {
 	if len(args) < 1 {
 		return errors.New("usage: forgectl approve <request-id> [-reject] [-reason ...]")
 	}
-	fs.Parse(args[1:])
+	fs.Parse(args[1:]) // #nosec G104 -- FlagSet uses ExitOnError
 	code, err := call("POST", "/api/v1/requests/"+args[0]+"/approval",
 		map[string]any{"approved": !*reject, "reason": *reason}, nil)
 	if err == nil && code != http.StatusAccepted {
@@ -259,7 +259,7 @@ func cmdExtend(args []string) error {
 	if len(args) < 1 {
 		return errors.New("usage: forgectl extend <request-id> -days N")
 	}
-	fs.Parse(args[1:])
+	fs.Parse(args[1:]) // #nosec G104 -- FlagSet uses ExitOnError
 	code, err := call("POST", "/api/v1/requests/"+args[0]+"/lease", map[string]int{"days": *days}, nil)
 	if err == nil && code != http.StatusAccepted {
 		err = fmt.Errorf("HTTP %d", code)
@@ -279,7 +279,7 @@ func call(method, path string, body, out any) (int, error) {
 		rd = bytes.NewReader(b)
 	}
 	base := strings.TrimRight(config.Env("FORGE_URL", "http://127.0.0.1:8080"), "/")
-	req, err := http.NewRequest(method, base+path, rd)
+	req, err := http.NewRequest(method, base+path, rd) // #nosec G704 -- URL is operator-configured (FORGE_URL/issuer/integration endpoint), not end-user input
 	if err != nil {
 		return 0, err
 	}
@@ -302,7 +302,7 @@ func call(method, path string, body, out any) (int, error) {
 			req.Header.Set("Authorization", "Bearer "+tok)
 		}
 	}
-	resp, err := httpClient.Do(req)
+	resp, err := httpClient.Do(req) // #nosec G704 -- URL is operator-configured (FORGE_URL/issuer/integration endpoint), not end-user input
 	if err != nil {
 		return 0, err
 	}

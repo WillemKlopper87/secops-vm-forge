@@ -125,7 +125,7 @@ func (s *Signer) Sign(ctx context.Context, pubKey, principal string, portForward
 	// Nor one that lives longer than asked: a role with a large max_ttl, or a
 	// "forever" certificate, would outlive the lease and its revocation.
 	latest := time.Now().Add(ttl + certClockSkew)
-	if cert.ValidBefore == ssh.CertTimeInfinity || cert.ValidBefore > uint64(latest.Unix()) {
+	if cert.ValidBefore == ssh.CertTimeInfinity || cert.ValidBefore > uint64(latest.Unix()) { // #nosec G115 -- value is bounded and non-negative here, no overflow
 		return Cert{}, fmt.Errorf("vault certificate is valid for longer than the requested %s", ttl)
 	}
 	return Cert{

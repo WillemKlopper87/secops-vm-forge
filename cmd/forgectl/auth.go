@@ -41,7 +41,7 @@ func loadCreds() (*credentials, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(p) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func saveCreds(c *credentials) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(c, "", "  ")
+	b, _ := json.MarshalIndent(c, "", "  ") // #nosec G117 -- field is intentionally sent to the API; never logged
 	tmp := p + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -87,7 +87,9 @@ func jwtExpiry(tok string) time.Time {
 	var claims struct {
 		Exp int64 `json:"exp"`
 	}
-	json.Unmarshal(b, &claims)
+	if json.Unmarshal(b, &claims) != nil {
+		return time.Time{}
+	}
 	return time.Unix(claims.Exp, 0)
 }
 
@@ -126,8 +128,8 @@ func bearerToken(ctx context.Context) (string, error) {
 }
 
 func discover(ctx context.Context, issuer string) (tokenURL, deviceURL string, err error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(issuer, "/")+"/.well-known/openid-configuration", nil)
-	resp, err := httpClient.Do(req)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(issuer, "/")+"/.well-known/openid-configuration", nil) // #nosec G704 -- URL is operator-configured (FORGE_URL/issuer/integration endpoint), not end-user input
+	resp, err := httpClient.Do(req)                                                                                                    // #nosec G704 -- URL is operator-configured (FORGE_URL/issuer/integration endpoint), not end-user input
 	if err != nil {
 		return "", "", err
 	}
@@ -153,7 +155,7 @@ func cmdLogin(args []string) error {
 	fs := flag.NewFlagSet("login", flag.ExitOnError)
 	issuer := fs.String("issuer", os.Getenv("FORGE_OIDC_ISSUER"), "OIDC issuer URL")
 	clientID := fs.String("client-id", os.Getenv("FORGE_OIDC_CLI_CLIENT_ID"), "public client ID for forgectl")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	if *issuer == "" || *clientID == "" {
 		return errors.New("set -issuer and -client-id (or FORGE_OIDC_ISSUER / FORGE_OIDC_CLI_CLIENT_ID)")
 	}

@@ -346,11 +346,11 @@ func (s *Server) pageEvents(w http.ResponseWriter, r *http.Request, id Identity)
 			} else if idle++; idle%8 == 0 {
 				fmt.Fprint(w, ": keepalive\n\n")
 			}
-			rc.Flush()
+			rc.Flush() // #nosec G104 -- write/flush to client or in-memory writer; error not actionable
 			switch st.State {
 			case workflow.StateReady, workflow.StateRejected, workflow.StateDestroyed, workflow.StateFailed:
 				fmt.Fprint(w, "event: done\ndata: {}\n\n")
-				rc.Flush()
+				rc.Flush() // #nosec G104 -- write/flush to client or in-memory writer; error not actionable
 				return
 			}
 		}

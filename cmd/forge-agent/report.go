@@ -40,7 +40,7 @@ const reportPathPrefix = "/api/v1/compliance/"
 
 func readReportFile(path string) (reportFile, error) {
 	var rf reportFile
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return rf, err
 	}
@@ -51,11 +51,11 @@ func readReportFile(path string) (reportFile, error) {
 }
 
 func writeReportFile(path string, rf reportFile) error {
-	data, err := json.Marshal(rf)
+	data, err := json.Marshal(rf) // #nosec G117 -- field is intentionally sent to the API; never logged
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- non-secret output directory, world-readable by design
 		return err
 	}
 	tmp := path + ".tmp"
@@ -155,7 +155,7 @@ func postReport(c *http.Client, path string, rep complianceReport, retryDelay ti
 			continue
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		resp.Body.Close()
+		resp.Body.Close() // #nosec G104 -- best-effort close of read-only handle
 		switch {
 		case resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK:
 			return nil

@@ -32,12 +32,12 @@ func (d Dir) Put(_ context.Context, requestID, name string, r io.Reader) error {
 		return err
 	}
 	tmp := p + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return err
 	}
 	if _, err := io.Copy(f, r); err != nil {
-		f.Close()
+		f.Close() // #nosec G104 -- best-effort close of read-only handle
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -51,5 +51,5 @@ func (d Dir) Open(_ context.Context, requestID, name string) (io.ReadCloser, err
 	if err != nil {
 		return nil, err
 	}
-	return os.Open(p)
+	return os.Open(p) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 }

@@ -83,11 +83,11 @@ func (p *Postgres) Migrate(ctx context.Context) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, string(sql)); err != nil {
-			tx.Rollback(ctx)
+			tx.Rollback(ctx) // #nosec G104 -- rollback after failure/commit is best-effort
 			return fmt.Errorf("migration %s: %w", f, err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, v); err != nil {
-			tx.Rollback(ctx)
+			tx.Rollback(ctx) // #nosec G104 -- rollback after failure/commit is best-effort
 			return err
 		}
 		if err := tx.Commit(ctx); err != nil {

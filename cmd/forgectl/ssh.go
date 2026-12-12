@@ -21,7 +21,7 @@ func cmdSSH(args []string) error {
 		return errors.New("usage: forgectl ssh <request-id> [-key path.pub]")
 	}
 	id := args[0]
-	fs.Parse(args[1:])
+	fs.Parse(args[1:]) // #nosec G104 -- FlagSet uses ExitOnError
 	if !strings.HasSuffix(*keyPath, ".pub") {
 		return errors.New("-key must be the .pub file; the private key never leaves your machine")
 	}
@@ -45,7 +45,7 @@ func cmdSSH(args []string) error {
 		return fmt.Errorf("HTTP %d: %s", code, resp.Error)
 	}
 	certPath := strings.TrimSuffix(*keyPath, ".pub") + "-cert.pub"
-	if err := os.WriteFile(certPath, []byte(resp.Certificate+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(certPath, []byte(resp.Certificate+"\n"), 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 		return err
 	}
 	fmt.Printf("certificate for %s written to %s (valid until %s)\n", resp.Principal, certPath, resp.ValidBefore.Local().Format(time.RFC1123))

@@ -414,7 +414,7 @@ func (a *LocalAuth) completeLogin(w http.ResponseWriter, r *http.Request, email,
 		return
 	}
 	a.audit(ctx, email, "user-login", map[string]any{"factors": how})
-	http.Redirect(w, r, next, http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther) // #nosec G710 -- redirect target is a fixed local path prefix or passed through SafeNext
 }
 
 // otpauthURI is what authenticator apps import (typed in as a setup key if

@@ -425,7 +425,7 @@ func (p *Postgres) DeleteUserSessions(ctx context.Context, email string) error {
 	return err
 }
 
-const tokenCols = `id, email, name, token_sha256, created_at, expires_at, last_used_at, revoked_at`
+const tokenCols = `id, email, name, token_sha256, created_at, expires_at, last_used_at, revoked_at` // #nosec G101 -- column-name list, not a credential
 
 func scanToken(row pgx.Row) (APIToken, error) {
 	var t APIToken

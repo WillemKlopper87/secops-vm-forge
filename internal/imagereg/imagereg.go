@@ -98,7 +98,7 @@ func (s *Static) ByRefs(_ context.Context, refs []string) (map[string]Image, err
 // refuses duplicates by Ref so a re-run of CI can't double-register.
 func AppendStatic(path string, img Image) error {
 	var f staticFile
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		if err := yaml.UnmarshalStrict(b, &f); err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
@@ -114,7 +114,7 @@ func AppendStatic(path string, img Image) error {
 		return err
 	}
 	header := "# Image registry. Written by forge-imagereg register; production uses Postgres.\n"
-	return os.WriteFile(path, []byte(header+string(out)), 0o644)
+	return os.WriteFile(path, []byte(header+string(out)), 0o644) // #nosec G306 -- non-secret output file, world-readable by design
 }
 
 // PackerArtifact is one build from a Packer manifest post-processor file.
