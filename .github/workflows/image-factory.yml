@@ -31,8 +31,8 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
       version: ${{ steps.m.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - run: pipx install --include-deps ansible-lint && pipx install yamllint
@@ -83,17 +83,17 @@ jobs:
       PKR_VAR_vsphere_build_network: ${{ vars.VSPHERE_BUILD_NETWORK }}
       PKR_VAR_vsphere_template_folder: ${{ vars.VSPHERE_TEMPLATE_FOLDER }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - if: matrix.provider == 'aws'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.PACKER_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - if: matrix.provider == 'azure'
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -105,7 +105,7 @@ jobs:
           ONLY: ${{ matrix.source }}
         run: make image
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: image-${{ matrix.source }}-${{ needs.plan.outputs.version }}
           retention-days: 90
