@@ -19,9 +19,9 @@ DRY_RUN="${DRY_RUN:-}"
 # Pinned Go-based tool versions (run via `go run module@version`). Bump here
 # only; Dependabot does not track these. Trivy and gitleaks are checksum-pinned
 # release binaries (install-trivy.sh, install-gitleaks.sh).
-GOVULNCHECK="golang.org/x/vuln/cmd/govulncheck@v1.11.0"
-STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
-GOSEC="github.com/securego/gosec/v2/cmd/gosec@v2.30.0"
+export GOVULNCHECK="golang.org/x/vuln/cmd/govulncheck@v1.11.0"
+export STATICCHECK="honnef.co/go/tools/cmd/staticcheck@v0.8.2"
+export GOSEC="github.com/securego/gosec/v2/cmd/gosec@v2.30.0"
 
 log()  { printf '==> %s\n' "$*" >&2; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
