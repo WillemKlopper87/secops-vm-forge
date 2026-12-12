@@ -22,7 +22,7 @@ func cmdPull(args []string) error {
 	commit := fs.String("commit", "", "expected bundle commit")
 	dest := fs.String("dest", "/var/lib/forge/bundle", "extract to")
 	pubPath := fs.String("pubkey", "/etc/forge/bundle.pub", "base64 Ed25519 public key")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	pu, err := url.Parse(*u)
 	if err != nil || pu.Scheme != "https" {
@@ -67,7 +67,7 @@ func fetch(u string, limit int64) ([]byte, error) {
 			continue
 		}
 		body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-		resp.Body.Close()
+		resp.Body.Close() // #nosec G104 -- best-effort close of read-only handle
 		switch {
 		case err != nil:
 			lastErr = err

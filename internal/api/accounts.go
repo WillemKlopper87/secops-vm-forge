@@ -8,6 +8,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -383,7 +384,7 @@ func (s *Server) pageUserUpdate(w http.ResponseWriter, r *http.Request, id Ident
 		return
 	}
 	la.audit(ctx, id.Email, "user-"+action, detail)
-	http.Redirect(w, r, "/admin/users/"+email+"?saved=1", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/users/"+url.PathEscape(email)+"?saved=1", http.StatusSeeOther)
 }
 
 func capitalize(s string) string {

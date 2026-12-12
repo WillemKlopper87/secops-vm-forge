@@ -63,7 +63,7 @@ func cmdNew(ctx context.Context, args []string) error {
 	model := fs.String("model", "qwen2.5-coder:14b", "Ollama model")
 	trusted := fs.String("trusted-hosts", os.Getenv("FORGE_SCAFFOLD_TRUSTED_HOSTS"), "comma-separated trusted download hosts")
 	pr := fs.Bool("pr", false, "create branch, commit, push and open a pull request (needs git and gh)")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	b, err := os.ReadFile(*spec)
 	if err != nil {
@@ -103,7 +103,7 @@ func cmdRender(args []string) error {
 	fs := flag.NewFlagSet("render", flag.ExitOnError)
 	dir := fs.String("dir", "", "role directory containing forge-plan.json")
 	trusted := fs.String("trusted-hosts", os.Getenv("FORGE_SCAFFOLD_TRUSTED_HOSTS"), "comma-separated trusted download hosts")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	r, p, err := scaffold.LoadPlanFile(filepath.Join(*dir, "forge-plan.json"))
 	if err != nil {
 		return err
@@ -123,7 +123,7 @@ func cmdRender(args []string) error {
 }
 
 func git(repo string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...)
+	cmd := exec.Command("git", args...) // #nosec G204 -- fixed binary; arguments are passed without a shell
 	cmd.Dir = repo
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -159,7 +159,7 @@ func openPR(repo string, res scaffold.Result) error {
 	if _, err := git(repo, "push", "-u", "origin", branch); err != nil {
 		return err
 	}
-	cmd := exec.Command("gh", "pr", "create", "--draft", "--title", msg, "--body", scaffold.PRBody(res))
+	cmd := exec.Command("gh", "pr", "create", "--draft", "--title", msg, "--body", scaffold.PRBody(res)) // #nosec G204 -- fixed binary; arguments are passed without a shell
 	cmd.Dir, cmd.Stdout, cmd.Stderr = repo, os.Stdout, os.Stderr
 	return cmd.Run()
 }

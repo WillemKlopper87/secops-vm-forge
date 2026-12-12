@@ -37,7 +37,7 @@ func cmdScan(args []string) error {
 	bin := fs.String("oscap", "oscap", "oscap binary")
 	maxRules := fs.Int("max-rule-lines", 50, "at most this many per-rule drift lines")
 	report := fs.String("report", "/etc/forge/report.json", "report secret and URL (from the callback)")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	return runScan(scanConfig{Request: *req, Dir: *dir, OSCAP: *bin, MaxRuleLines: *maxRules,
 		Report: *report, HTTP: &http.Client{Timeout: time.Minute}, RetryDelay: 30 * time.Second,
 		RebootFlag: "/var/run/reboot-required", DebianMarker: "/etc/debian_version",
@@ -113,12 +113,12 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 	if err != nil || (rc != 0 && rc != 2) {
 		return reportError(log, fmt.Sprintf("oscap exit=%d err=%v", rc, err))
 	}
-	f, err := os.Open(tmp)
+	f, err := os.Open(tmp) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return reportError(log, "no ARF written: "+err.Error())
 	}
 	s, err := oscap.Evaluate(f, res.AllowedFailRules)
-	f.Close()
+	f.Close() // #nosec G104 -- best-effort close of read-only handle
 	if err != nil {
 		return reportError(log, err.Error())
 	}
@@ -135,7 +135,7 @@ func runScan(c scanConfig, run runFunc, log logFunc, now func() time.Time) error
 
 	var prev scanState
 	statePath := filepath.Join(c.Dir, "last.json")
-	if pb, err := os.ReadFile(statePath); err == nil {
+	if pb, err := os.ReadFile(statePath); err == nil { // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		_ = json.Unmarshal(pb, &prev)
 	}
 	newFails := minus(s.Failed, prev.Score.Failed)
@@ -248,7 +248,7 @@ func minus(a, b []string) []string {
 }
 
 func execRun(name string, args ...string) (int, error) {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- fixed binary; arguments are passed without a shell
 	cmd.Stdout, cmd.Stderr = nil, os.Stderr
 	err := cmd.Run()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -264,5 +264,5 @@ func execRun(name string, args ...string) (int, error) {
 // logger(1), which every supported distro ships.
 func sysLog(priority, msg string) error {
 	msg = strings.ReplaceAll(msg, "\n", " ")
-	return exec.Command("logger", "-t", "forge-compliance", "-p", "local5."+priority, "--", msg).Run()
+	return exec.Command("logger", "-t", "forge-compliance", "-p", "local5."+priority, "--", msg).Run() // #nosec G204 -- fixed binary; arguments are passed without a shell
 }

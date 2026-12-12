@@ -22,7 +22,7 @@ type Build struct {
 
 // LoadBuilds reads builds.json and checks every entry against the catalog.
 func LoadBuilds(path string, cat *catalog.Catalog) ([]Build, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return nil, err
 	}

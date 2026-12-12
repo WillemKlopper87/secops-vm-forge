@@ -37,7 +37,7 @@ func TemporalOptions() (opts client.Options, mTLS bool, err error) {
 	if err != nil {
 		return opts, false, fmt.Errorf("temporal client certificate: %w", err)
 	}
-	pem, err := os.ReadFile(ca)
+	pem, err := os.ReadFile(ca) // #nosec G703,G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return opts, false, fmt.Errorf("temporal CA: %w", err)
 	}

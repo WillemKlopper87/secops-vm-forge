@@ -60,7 +60,7 @@ type Secrets struct {
 }
 
 func LoadWorkerConfig(path string) (*WorkerConfig, Secrets, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return nil, Secrets{}, err
 	}

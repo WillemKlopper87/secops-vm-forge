@@ -1,6 +1,6 @@
 # Runs scripts/check.sh (go test, tailoring drift, yamllint/ansible-lint,
 # shellcheck) plus go vet on every push and pull request to main.
-# A second job runs govulncheck, staticcheck, gosec (report-only), gitleaks and
+# A second job runs govulncheck, staticcheck, gosec, gitleaks and
 # Trivy, all pinned. Skipped here: packer and OpenTofu checks.
 name: ci
 

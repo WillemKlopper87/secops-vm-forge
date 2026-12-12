@@ -68,7 +68,7 @@ func (t *Tofu) workdir(r manifest.Resolved) (string, error) {
 }
 
 func (t *Tofu) run(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, t.bin(), args...)
+	cmd := exec.CommandContext(ctx, t.bin(), args...) // #nosec G204 -- fixed binary; arguments are passed without a shell
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TF_IN_AUTOMATION=1", "TF_INPUT=0")
 	var stdout, stderr bytes.Buffer
@@ -83,7 +83,7 @@ func (t *Tofu) run(ctx context.Context, dir string, args ...string) ([]byte, err
 // assumes quarantine (fail closed) and running.
 func currentState(dir string) vmState {
 	st := vmState{AccessMode: accessQuarantine, PowerState: powerRunning}
-	if b, err := os.ReadFile(filepath.Join(dir, stateFile)); err == nil {
+	if b, err := os.ReadFile(filepath.Join(dir, stateFile)); err == nil { // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 		_ = json.Unmarshal(b, &st)
 	}
 	return st

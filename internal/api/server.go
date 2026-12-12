@@ -60,7 +60,7 @@ type RouteProvider interface{ Routes(*http.ServeMux) }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) }) // #nosec G104 -- write/flush to client or in-memory writer; error not actionable
 
 	mux.Handle("GET /api/v1/me", s.authed(s.me))
 	mux.Handle("GET /api/v1/catalog", s.authed(s.getCatalog))

@@ -45,7 +45,7 @@ func Catalog() (*catalog.Catalog, error) {
 func Images() (imagereg.Registry, error) {
 	data := catalogdata.Images
 	if p := os.Getenv("FORGE_IMAGES"); p != "" {
-		b, err := os.ReadFile(p)
+		b, err := os.ReadFile(p) // #nosec G703,G304 -- path comes from operator-supplied flags/config, not remote input
 		if err != nil {
 			return nil, err
 		}

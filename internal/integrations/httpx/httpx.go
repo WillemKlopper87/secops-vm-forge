@@ -31,7 +31,7 @@ func Do(c *http.Client, req *http.Request, out any) error {
 	if c == nil {
 		c = DefaultClient
 	}
-	resp, err := c.Do(req)
+	resp, err := c.Do(req) // #nosec G704 -- URL is operator-configured (FORGE_URL/issuer/integration endpoint), not end-user input
 	if err != nil {
 		return err
 	}

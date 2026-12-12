@@ -153,7 +153,7 @@ func (s *Server) catalogRoutes(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "application/yaml")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+module+`.forge-spec.yaml"`)
-		w.Write(b)
+		w.Write(b) // #nosec G705,G104 -- served as attachment with application/yaml, not rendered as HTML; write/flush to client or in-memory writer; error not actionable
 	}))
 	mux.Handle("POST /api/v1/catalog/requests/{id}/status", s.authed(func(w http.ResponseWriter, r *http.Request, id Identity) {
 		var body struct {

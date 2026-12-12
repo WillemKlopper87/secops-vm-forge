@@ -80,7 +80,7 @@ func cmdBuilds(args []string) error {
 	path := fs.String("builds", "infra/packer/builds.json", "build list")
 	only := fs.String("only", "", "provider (aws|azure|vsphere) or source name; empty = all")
 	asJSON := fs.Bool("json", false, "print a JSON array instead of TSV")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	cat, err := catalog.Load(*catPath)
 	if err != nil {
@@ -113,7 +113,7 @@ func cmdTailor(args []string) error {
 	out := fs.String("out", "infra/oscap", "output directory")
 	var ds multiFlag
 	fs.Var(&ds, "datastream", "distro=path to a datastream; verifies every referenced rule/profile ID exists (repeatable)")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	cat, err := catalog.Load(*catPath)
 	if err != nil {
@@ -127,7 +127,7 @@ func cmdTailor(args []string) error {
 		}
 		dsByDistro[k] = v
 	}
-	if err := os.MkdirAll(*out, 0o755); err != nil {
+	if err := os.MkdirAll(*out, 0o755); err != nil { // #nosec G301 -- non-secret output directory, world-readable by design
 		return err
 	}
 	files, err := tailor.Generate(cat)
@@ -147,7 +147,7 @@ func cmdTailor(args []string) error {
 	slices.Sort(names)
 	for _, n := range names {
 		p := filepath.Join(*out, n)
-		if err := os.WriteFile(p, files[n], 0o644); err != nil {
+		if err := os.WriteFile(p, files[n], 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 			return err
 		}
 		fmt.Println("wrote", p)
@@ -159,7 +159,7 @@ func cmdTailor(args []string) error {
 }
 
 func verifyIDs(cat *catalog.Catalog, d catalog.Distro, dsPath string, imageRules []string) []string {
-	f, err := os.Open(dsPath)
+	f, err := os.Open(dsPath) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return []string{err.Error()}
 	}
@@ -216,7 +216,7 @@ func scoreARF(cat *catalog.Catalog, distroID, arfPath string) (oscap.Score, erro
 	if d == nil {
 		return oscap.Score{}, fmt.Errorf("unknown distro %q", distroID)
 	}
-	f, err := os.Open(arfPath)
+	f, err := os.Open(arfPath) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return oscap.Score{}, err
 	}
@@ -237,7 +237,7 @@ func cmdGate(args []string) error {
 	distro := fs.String("distro", "", "distro ID")
 	arf := fs.String("arf", "", "ARF results from the image build")
 	jsonOut := fs.String("json", "", "write the score as JSON here")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	cat, err := catalog.Load(*catPath)
 	if err != nil {
@@ -249,7 +249,7 @@ func cmdGate(args []string) error {
 	}
 	if *jsonOut != "" {
 		b, _ := json.MarshalIndent(s, "", "  ")
-		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil {
+		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 			return err
 		}
 	}
@@ -278,7 +278,7 @@ type cveEvidence struct {
 // checkCVEs checks the SBOM and applies the CVE policy to the Trivy report.
 func checkCVEs(distro, vulnsPath, sbomPath, excPath, failOn string, now time.Time) (cveEvidence, error) {
 	var ev cveEvidence
-	sb, err := os.ReadFile(sbomPath)
+	sb, err := os.ReadFile(sbomPath) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return ev, err
 	}
@@ -287,7 +287,7 @@ func checkCVEs(distro, vulnsPath, sbomPath, excPath, failOn string, now time.Tim
 	}
 	sum := sha256.Sum256(sb)
 	ev.SBOMSHA256 = hex.EncodeToString(sum[:])
-	f, err := os.Open(vulnsPath)
+	f, err := os.Open(vulnsPath) // #nosec G304 -- path comes from operator-supplied flags/config, not remote input
 	if err != nil {
 		return ev, err
 	}
@@ -335,7 +335,7 @@ func cmdCVEGate(args []string) error {
 	exc := fs.String("exceptions", "catalog/cve-exceptions.yaml", "accepted CVE risks; empty = none")
 	failOn := fs.String("fail-on", strings.Join(cve.DefaultFailOn, ","), "severities that block when a fix exists")
 	jsonOut := fs.String("json", "", "write the result as JSON here")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	if *distro == "" || *vulns == "" || *sbom == "" {
 		return errors.New("cvegate: -distro, -vulns and -sbom are required")
 	}
@@ -345,7 +345,7 @@ func cmdCVEGate(args []string) error {
 	}
 	if *jsonOut != "" {
 		b, _ := json.MarshalIndent(map[string]any{"sbomSha256": ev.SBOMSHA256, "sbomComponents": ev.SBOMComponents, "result": ev.Result}, "", "  ")
-		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil {
+		if err := os.WriteFile(*jsonOut, b, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 			return err
 		}
 	}
@@ -377,7 +377,7 @@ func cmdRegister(args []string) error {
 	sbom := fs.String("sbom", "", "CycloneDX SBOM of the image")
 	excPath := fs.String("cve-exceptions", "catalog/cve-exceptions.yaml", "accepted CVE risks; empty = none")
 	failOn := fs.String("fail-on", strings.Join(cve.DefaultFailOn, ","), "severities that block when a fix exists")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	if *distro == "" || *target == "" || *arf == "" || *version == "" || *vulns == "" || *sbom == "" {
 		return errors.New("register: -distro, -target, -arf, -vulns, -sbom and -version are required")
@@ -461,7 +461,7 @@ func cmdImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ExitOnError)
 	catPath := fs.String("catalog", "catalog/catalog.yaml", "catalog file")
 	images := fs.String("images", "catalog/images.yaml", "registry file to import")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	url := os.Getenv("FORGE_DATABASE_URL")
 	if url == "" {

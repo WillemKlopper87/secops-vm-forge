@@ -4,8 +4,8 @@
 #
 #   vuln         govulncheck: known vulnerabilities reachable from our code
 #   staticcheck  staticcheck ./...
-#   gosec        gosec ./...; findings are reported but do not fail the run
-#                (GOSEC_STRICT=1 makes them fail) until the backlog is triaged
+#   gosec        gosec ./...; any finding fails the run. Justified false
+#                positives carry an inline `#nosec Gxxx -- reason`.
 #   secrets      gitleaks over the git history
 # shellcheck source=scripts/lib.sh disable=SC2154
 source "$(dirname "$0")/lib.sh"
@@ -20,11 +20,7 @@ case "${1:-all}" in
   vuln) go run "$GOVULNCHECK" ./... ;;
   staticcheck) go run "$STATICCHECK" ./... ;;
   gosec)
-    if [ -n "${GOSEC_STRICT:-}" ]; then
-      go run "$GOSEC" -quiet ./...
-    else
-      go run "$GOSEC" -quiet -no-fail ./...
-    fi ;;
+    go run "$GOSEC" -quiet ./... ;;
   secrets)
     scripts/install-gitleaks.sh >&2
     build/bin/gitleaks git -c .gitleaks.toml --no-banner --redact -v . ;;

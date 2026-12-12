@@ -60,7 +60,7 @@ func (h *Host) Apply(ctx context.Context, r manifest.Resolved, userData []byte) 
 	}
 	h.mu.Unlock()
 
-	go func() {
+	go func() { // #nosec G118 -- detached dry-run simulation outlives the request by design
 		time.Sleep(h.Delay)
 		bg := context.Background()
 		if err := h.PutArtifact(bg, r.Metadata.RequestID, "arf.xml", SampleARF(r.Resolution.AllowedFailRules)); err != nil {

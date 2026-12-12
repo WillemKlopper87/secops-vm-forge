@@ -46,7 +46,7 @@ func main() {
 func keygen(args []string) error {
 	fs := flag.NewFlagSet("keygen", flag.ExitOnError)
 	dir := fs.String("out-dir", ".", "directory for bundle-signing.key / bundle-signing.pub")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		return err
@@ -59,7 +59,7 @@ func keygen(args []string) error {
 		return err
 	}
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
-	if err := os.WriteFile(filepath.Join(*dir, "bundle-signing.pub"), []byte(pubB64+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(*dir, "bundle-signing.pub"), []byte(pubB64+"\n"), 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 		return err
 	}
 	fmt.Println("public key (forge_bundle_pubkey / BUNDLE_PUBKEY):", pubB64)
@@ -72,17 +72,17 @@ func build(args []string) error {
 	src := fs.String("src", "infra/ansible/provision", "bundle source directory")
 	commit := fs.String("commit", "", "Git commit being bundled")
 	out := fs.String("out", "dist", "output directory")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 
 	archive, err := bundle.Build(*src, *commit)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*out, 0o755); err != nil {
+	if err := os.MkdirAll(*out, 0o755); err != nil { // #nosec G301 -- non-secret output directory, world-readable by design
 		return err
 	}
 	name := filepath.Join(*out, "bundle-"+*commit+".tar.gz")
-	if err := os.WriteFile(name, archive, 0o644); err != nil {
+	if err := os.WriteFile(name, archive, 0o644); err != nil { // #nosec G306 -- non-secret output file, world-readable by design
 		return err
 	}
 	fmt.Println("wrote", name, len(archive), "bytes")
@@ -96,7 +96,7 @@ func build(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(name+".sig", bundle.Sign(archive, priv), 0o644); err != nil {
+	if err := os.WriteFile(name+".sig", bundle.Sign(archive, priv), 0o644); err != nil { // #nosec G703,G306 -- path comes from operator-supplied flags/config, not remote input; non-secret output file, world-readable by design
 		return err
 	}
 	fmt.Println("wrote", name+".sig")
@@ -108,7 +108,7 @@ func verify(args []string) error {
 	path := fs.String("bundle", "", "bundle .tar.gz (signature read from <path>.sig)")
 	commit := fs.String("commit", "", "expected commit")
 	pubB64 := fs.String("pubkey", "", "base64 Ed25519 public key")
-	fs.Parse(args)
+	fs.Parse(args) // #nosec G104 -- FlagSet uses ExitOnError
 	if *path == "" || *commit == "" || *pubB64 == "" {
 		return errors.New("verify: -bundle, -commit and -pubkey are required")
 	}
